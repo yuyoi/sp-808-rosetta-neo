@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <vector>
 #include "../firmware/sp808_panel/keys.h"
+#include "../firmware/sp808_panel/mixer.h"
+#include "../firmware/sp808_panel/status.h"
 #include "../firmware/sp808_panel/finger.h"
 #include "../firmware/sp808_panel/walk.h"
 #include "../firmware/sp808_panel/shortcuts.h"
@@ -32,7 +34,7 @@ struct Rosetta {
   }
 };
 int main() {
-  static Keys k; k.out = out; auto go = [&](int ms) { while (ms--) k.tick(++now_); };
+  static Keys k; k.out = out; auto go = [&](int ms) { while (ms--) { k.tick(++now_); k.tick(now_); k.tick(now_); } };      // the board comes round several times in one ms
   k.press(0, 0x10, false, now_); k.release(0, 0x10); go(200); ok(count(0x10, true) == 1 && paired(), "a tap shorter than one round arrives, with its release");
   log_.clear(); for (int i = 0; i < 3; i++) { k.press(0, 0x11, false, now_); go(2); k.release(0, 0x11); go(2); } go(400); ok(count(0x11, true) == 3 && paired(), "three very quick taps = three presses");
   log_.clear(); k.press(0, 0x12, false, now_); go(100); k.press(1, 0x12, false, now_); go(50); k.release(0, 0x12); go(200); bool still = count(0x12, false) == 0; k.release(1, 0x12); go(100); ok(still && count(0x12, true) == 1 && paired(), "two hold one pad: up when the last lets go");
@@ -63,5 +65,20 @@ int main() {
   ok(c.fit(r, g, 4), "calibration takes four taps"); float worst = 0; for (int x = 0; x < 400; x += 20) for (int y = 0; y < 240; y += 20) { float a, b, X, Y; film(x, y, a, b); c.map(a, b, X, Y); worst = fmaxf(worst, hypotf(X - x, Y - y)); } ok(worst < 6, "and is right everywhere"); printf("      worst %.1f dots\n", worst);
   float same[4][2] = {{9, 9}, {9, 9}, {9, 9}, {9, 9}}; Cal c2; ok(!c2.fit(same, g, 4), "no film: calibration refused"); r[2][0] += 900; ok(!c2.fit(r, g, 4), "one tap beside the cross: refused");
   Finger f; int d = 0, u = 0; float dx = 0; for (int t = 0; t < 40; t++) { bool p = t > 5 && t < 30; float x = 2000 + rand() % 21 - 10, y = 1000 + rand() % 21 - 10; if (t == 6 || t == 29) x = 200; if (t == 18) p = false; auto e = f.feed(p, x, y); if (e == Finger::DOWN) { d++; dx = f.x; } u += e == Finger::UP; } ok(d == 1 && u == 1 && fabsf(dx - 2000) < 30, "a bouncing touch = one press, in the right place"); ok(fabsf(f.x - 2000) < 40, "the wild last reading does not move it");
+  { Status t; uint8_t want[68]; for (auto& x : want) x = rand(); for (int i = 0; i < 8; i++) want[S_SNAP + i] = 0; int wrong = 0; bool early = t.on();
+    for (int pic = 0; pic < 400; pic++) for (int r = 0; r < 34; r++) { int h = pic & 1, i = r + 34 * h; bool lost = rand() % 20 == 0; if (!lost) t.write(false, 0x40 | h << 5 | want[i] >> 4); if (rand() % 20) t.write(false, 0x50 | h << 5 | (want[i] & 15)); t.write(false, 0x20); t.write(false, 0x80 | r); for (int k = 0; k < 23; k++) t.write(true, rand());
+      if (pic > 40) wrong += t.v[i] != want[i]; }
+    Status u; for (int r = 0; r < 340; r++) { u.write(false, 0x20); u.write(false, 0x80 | r % 34); } ok(!early && t.on() && !wrong && !u.on() && !u.count, "live values: right although halves get lost, and off with an older OS"); }
+  { LoopClock c; uint32_t len = 3717, t = 5000; int worst = 0, wild = 0; double pos = 0; auto units = [](double ms) { return uint32_t(ms * 2.75625); };      // the loop clock: late, torn and standing still
+    for (int i = 0; i < 3000; i++, t += 80, pos += 80) { uint32_t late = rand() % 6, r = units(fmod(pos + len - late, len)); if (rand() % 25 == 0) { r ^= 0x100; wild++; } bool away = i > 1000 && i < 1700; static uint32_t stuck; if (!away) stuck = r; c.feed(true, len, stuck, t);
+      if (i > 20) { int d = c.ok ? abs(c.off(c.now(t), uint32_t(fmod(pos, len)))) : 9999; if (d > worst) worst = d; } }
+    c.feed(false, len, 0, t); ok(worst < 60 && wild > 50 && !c.ok, "loop clock: right, with torn values and a minute away on another screen"); printf("      %d ms off at most, %d torn values\n", worst, wild); }
+  { Status s; s.got[0] = s.got[1] = ~0ull; auto k = [&](int st, int n, int page, int scr, int op) { s.v[S_STATE] = st; s.v[S_LOOPS] = n; s.v[S_PAGE] = page; s.v[S_SCREEN] = scr; s.v[S_MUTE] = 0; return loopKey(&s, op); }; bool safe = true;
+    for (int st = 0; st < 6; st++) for (int n = 0; n < 5; n++) for (int page = 0; page < 9; page++) for (int scr : {5, 9, 0x22, 0x23}) for (int op = 0; op < L_OPS; op++) { uint8_t c = k(st, n, page, scr, op); bool here = page == 2 && (scr == 5 || (scr == 0x22 && (st == 1 || st == 4))); if (c && !here) safe = false; if (c == 0x71 && st != 5) safe = false; if (c == 0x22 && n == 4 && st != 1) safe = false; }
+    ok(safe && k(0, 0, 2, 5, L_REC) == 0x22 && k(1, 0, 2, 0x22, L_REC) == 0x22 && k(3, 2, 2, 5, 1) == 0x61 && !k(3, 2, 2, 5, 2) && k(5, 2, 2, 5, L_CLEAR) == 0x71 && !loopKey(nullptr, L_REC), "looper: records and clears only on its own page"); s.v[S_MUTE] = 0xFF; ok(!s.onLooper(), "looper: nothing with an OS before v2.12"); }
+  { Mixer m; uint8_t b[3]; int sent = 0, others = 0; uint32_t t = 1000; m.set(4, 2, 5); m.set(5, 0, 5); m.set(0, 0, 200); ok(!m.next(t, true, b), "mixer: nothing that does not exist is sent");
+    for (int k = 0; k < 2000; k++) { t++; m.set(0, 0, k & 127); if (k == 1000) for (int l = 1; l < 5; l++) m.set(l, 1, 10 * l); if (m.next(t, k % 3 == 0, b)) { sent++; if (b[1] == 10) { int l = b[0] == 0xBA ? 4 : (b[0] & 15) - 11; others += b[2] == 10 * l; } } }
+    for (int k = 0; k < 40; k++) if (m.next(++t, true, b)) sent++;
+    ok(sent < 180 && others == 4, "mixer: a fader dragged for 2 s sends calmly, and the others get through"); m.real(1, 0, 33, t); m.real(0, 0, 9, t); bool held = m.v[1][0] == 33 && m.v[0][0] == (1999 & 127); m.real(0, 0, 9, t + 700); ok(held && m.v[0][0] == 9 && !m.todo, "mixer: a real fader is shown, but not while it is moved here"); ok(b[0] == 0xBB && b[1] == 7 && b[2] == (1999 & 127), "mixer: the last value is the one that stays"); }
   Finger q; int n = 0; for (int t = 0; t < 2000; t++) n += q.feed(rand() % 3 == 0, rand() % 4096, rand() % 4096) != Finger::NONE; ok(n < 6, "noise without a screen gives no touches"); printf("      %d events in 2000 readings\n%s\n", n, bad ? "FAIL" : "ALL GOOD"); return bad != 0;
 }

@@ -9,7 +9,10 @@
 #include "tap.h"
 #include "touch.h"
 #include "page.h"
-#include "phones.h"
+#include "mixer.h"
+#include "status.h"
+#include <meters.h>
+#include <phones.h>
 #include <Preferences.h>
 #include <RosettaNet.h>
 #include <WiFiUdp.h>
@@ -26,7 +29,7 @@ struct Canvas : LGFX_Sprite {                         // only the memory and the
 #include "ui.h"
 // `in` is written by its own task as the bytes arrive, `fr` is the copy that gets drawn: a slow page or a missing screen can not lose picture bytes any more
 static Screen tft; static Canvas cv; static Frame in, fr; static Draw<Canvas> pic(cv, fr); static Preferences pref; static SemaphoreHandle_t inLock; static volatile uint32_t lastByte = 0;
-static uint32_t fed = 0, drawn = 1; static bool test = false, glass = false; static uint8_t theme = 0, sp = 0; static Phones ws(81);      // glass: a screen answers. sp: 0 = no SP-808, 1 = there, 2 = its OS takes no buttons
+static uint32_t fed = 0, drawn = 1; static bool test = false, glass = false; static uint8_t theme = 0, sp = 0; static Phones ws(81); static Mixer mixer; static Meters meters; static Status stIn, st;      // glass: a screen answers. sp: 0 = no SP-808, 1 = there, 2 = its OS takes no buttons
 
 static void showPart(int x, int y, int w, int h) {
   drawn++; if (!glass || w <= 0) return;
@@ -35,10 +38,12 @@ static void showPart(int x, int y, int w, int h) {
 static void show(int y, int h) { showPart(0, y, W, h); }
 static void letters() { cv.setTextSize(1); cv.setFont(&fonts::Font2); cv.setTextDatum(textdatum_t::top_left); }
 static void redraw() { pic.use(THEMES[theme]); ui::dirty = true; }
+// the last 256 snapshots of the SP-808's main program, for /diag
+static struct Snap { uint32_t t; uint8_t b[8]; } snaps[256]; static volatile uint32_t snapped = 0;
 static void feeder(void*) {                          // core 0, above loop()
   bool data, gap; uint8_t d;
   for (;;) {
-    if (tap::tail != tap::head) { xSemaphoreTake(inLock, portMAX_DELAY); while (tap::next(data, d, gap)) { if (gap) in.gap(); in.write(data, d); } lastByte = millis() | 1; xSemaphoreGive(inLock); }
+    if (tap::tail != tap::head) { xSemaphoreTake(inLock, portMAX_DELAY); while (tap::next(data, d, gap)) { if (gap) { in.gap(); stIn.gap(); } in.write(data, d); stIn.write(data, d); stIn.tick(millis()); if (stIn.snapRow == 8) { stIn.snapRow = 0; Snap& s = snaps[snapped & 255]; s.t = millis(); memcpy(s.b, stIn.snap, 8); snapped = snapped + 1; } } lastByte = millis() | 1; xSemaphoreGive(inLock); }
     vTaskDelay(2);
   }
 }
@@ -132,10 +137,10 @@ static void serial() {
 // /frame: the picture as it came in, 34 rows of 23 bytes. Read only
 static void webPages() {
   rnet::http.on("/status", HTTP_GET, [] {
-    uint32_t o = tap::ones, z = tap::zeros; String t = String("up ") + millis() / 1000 + " s, restart reason " + (int)esp_reset_reason() + ", screen " + (screenOk() ? "ok" : "not found") + ", restarted " + revived + "\n";
+    uint32_t o = tap::ones, z = tap::zeros; String t = String("up ") + millis() / 1000 + " s, restart reason " + (int)esp_reset_reason() + ", screen " + (screenOk() ? "ok" : "not found") + ", looked for it " + revived + " times, free memory " + ESP.getFreeHeap() + ", least so far " + ESP.getMinFreeHeap() + ", Wi-Fi " + WiFi.RSSI() + " dBm, audio board " + (meters.there(millis()) ? meters.other.toString() : String("not heard")) + "\n";
     t += String("writes ") + tap::writes + "  for the screen " + (tap::writes - tap::foreign) + "  other chips " + tap::foreign + "  pictures " + in.frames + "  lost " + tap::lost + "  shortest pulse " + (tap::shortest == 0xFFFFFFFF ? String("-") : String(tap::shortest * 1000 / ESP.getCpuFreqMHz())) + " ns  read after " + tap::took * 1000 / ESP.getCpuFreqMHz() + " ns at most, too late " + tap::late + "\nlines " + in.lines + "  with a wrong number of bytes " + in.odd + "\n";
     t += String("questions ") + tap::asked + "  answers read " + tap::answered + "  MIDI bytes taken " + tap::taken + "  waiting " + (tap::outHead - tap::outTail) + "  jams " + jams + "  RD now " + digitalRead(PIN_RD) + "\n";
-    t += "longest wait, ms:"; for (int i = 0; i < 6; i++) t += String("  ") + PART[i] + " " + worst[i]; t += "\n";
+    t += String("live values ") + (ui::live ? "yes: screen " + String(st.v[S_SCREEN], HEX) + " page " + st.v[S_PAGE] + " tempo " + (st.v[S_TEMPO] << 8 | st.v[S_TEMPO + 1]) / 100.f + " bank " + (st.v[S_BANK] + 1) + " faders " + st.v[S_FADER] + " " + st.v[S_FADER + 1] + " " + st.v[S_FADER + 2] + " " + st.v[S_FADER + 3] + " pads " + String(st.pads(), HEX) + "\nlooper: state " + st.v[S_STATE] + " loops " + st.v[S_LOOPS] + " muted " + String(st.v[S_MUTE], HEX) + " length " + (st.v[S_LEN] << 8 | st.v[S_LEN + 1]) + " ms, " + (st.loop.ok ? "now at " + String(st.loop.now(millis())) + " ms" : String("clock off")) : String("no: this OS does not send them")) + "\n"; t += "longest wait, ms:"; for (int i = 0; i < 6; i++) t += String("  ") + PART[i] + " " + worst[i]; t += "\n";
     for (auto& p : TAP) { bool hi = o >> p.gpio & 1, lo = z >> p.gpio & 1; t += String(p.name) + (hi && lo ? " moves" : hi ? " always high" : lo ? " always low" : " no writes yet") + ", now " + digitalRead(p.gpio) + "\n"; }
     if (rnet::http.hasArg("mid")) tap::mid = constrain(rnet::http.arg("mid").toInt(), 0, 200);      // try another moment for the reading
     if (rnet::http.hasArg("clear")) { tap::took = 0; tap::ones = 0; tap::zeros = 0; tap::writes = 0; tap::foreign = 0; tap::lost = 0; tap::late = 0; tap::shortest = 0xFFFFFFFF; in.frames = in.lines = in.odd = 0; memset(worst, 0, sizeof worst); }
@@ -150,7 +155,7 @@ static void webPages() {
   });
   for (const char* p : {"/", "/live"}) rnet::http.on(p, HTTP_GET, [] { rnet::http.send_P(200, "text/html", PAGE); });
   rnet::http.on("/setup", HTTP_GET, [] {              // the colours and the shortcuts, for the page
-    auto hex = [](uint32_t c) { char b[12]; snprintf(b, sizeof b, "\"#%06X\"", (unsigned)c); return String(b); }; String t = "{\"theme\":" + String(theme) + ",\"themes\":[";
+    auto hex = [](uint32_t c) { char b[12]; snprintf(b, sizeof b, "\"#%06X\"", (unsigned)c); return String(b); }; String t = "{\"audio\":\"" + (meters.there(millis()) ? meters.other.toString() : String()) + "\",\"theme\":" + String(theme) + ",\"themes\":[";
     for (int i = 0; i < NTHEMES; i++) { const Theme& h = THEMES[i]; t += String(i ? "," : "") + "{\"name\":\"" + h.name + "\",\"back\":" + hex(h.back) + ",\"off\":" + hex(h.off) + ",\"label\":" + hex(h.label) + ",\"num\":" + hex(h.num) + ",\"key\":" + hex(h.key) + ",\"hot\":" + hex(h.hot) + ",\"hotInk\":" + hex(h.hotInk) + ",\"ink\":[";
       for (int k = 0; k < h.n; k++) t += (k ? "," : "") + hex(h.ink[k]); t += "],\"tag\":["; for (int k = 0; k < 3; k++) t += (k ? "," : "") + hex(h.tag[k]); t += "]}"; }
     t += "],\"sheets\":["; for (int i = 0; i < NSHEET; i++) t += String(i ? "," : "") + "\"" + SHEETS[i] + "\"";
@@ -159,6 +164,12 @@ static void webPages() {
   rnet::http.on("/screen", HTTP_GET, [] {             // the picture on the touch screen as it is, also when none is plugged in: 400 x 240, two bytes a dot
     if (rnet::http.arg("seen") == String(drawn)) { rnet::http.send(204); return; }
     rnet::http.sendHeader("X-Seen", String(drawn)); rnet::http.setContentLength(W * H * 2); rnet::http.send(200, "application/octet-stream", ""); rnet::http.client().write((const uint8_t*)cv.getBuffer(), W * H * 2);
+  });
+  // /diag?from=n: snapshots n and later: number, time in ms, 8 bytes. How to read them: snap in os_patch.py
+  rnet::http.on("/diag", HTTP_GET, [] {
+    uint32_t end = snapped, n = strtoul(rnet::http.arg("from").c_str(), nullptr, 10); if (n > end || end - n > 250) n = end > 250 ? end - 250 : 0; String t; t.reserve((end - n) * 34 + 8);
+    for (; n < end; n++) { const Snap& s = snaps[n & 255]; char h[48]; snprintf(h, sizeof h, "%u %u %02X%02X%02X%02X%02X%02X%02X%02X\n", (unsigned)n, (unsigned)s.t, s.b[0], s.b[1], s.b[2], s.b[3], s.b[4], s.b[5], s.b[6], s.b[7]); t += h; }
+    rnet::http.send(200, "text/plain", t);
   });
   rnet::http.on("/frame", HTTP_GET, [] {
     String t; t.reserve(1700); char h[4];
@@ -179,12 +190,17 @@ static void notesOff(int id) {
   memset(noteOn[id], 0, sizeof noteOn[id]);
 }
 static void sendFrame(int id) { static uint8_t b[Frame::ROWS * Frame::COLS]; memcpy(b, fr.cell, sizeof b); if (id < 0) ws.screen(b, sizeof b); else ws.sendBIN(id, b, sizeof b); }
+static void sendMix(int id) { uint8_t b[21]; b[0] = 6; memcpy(b + 1, mixer.v, 20); if (id < 0) ws.screen(b, sizeof b, false); else ws.sendBIN(id, b, sizeof b); }
+// 7, then the values. Instead of the raw position: 1 = the clock runs, and where the loops are now, 0-65535
+static void sendLive(int id) { uint8_t b[1 + S_COUNT]; b[0] = 7; memcpy(b + 1, st.v, S_COUNT); uint16_t p = st.loop.part(millis()); b[1 + S_CLOCK] = st.loop.ok; b[1 + S_POS] = p >> 8; b[2 + S_POS] = p; b[3 + S_POS] = 0; if (id < 0) ws.screen(b, sizeof b, false); else ws.sendBIN(id, b, sizeof b); }
 static void onWs(uint8_t id, WStype_t type, uint8_t* p, size_t n) {
   uint32_t now = millis(); int who = Keys::PHONE + id;
-  if (type == WStype_CONNECTED) { String s = String("build ") + rnet::VERSION; ws.sendTXT(id, s); s = "theme " + String(theme); ws.sendTXT(id, s); s = "sp " + String(sp); ws.sendTXT(id, s); sendFrame(id); }
+  if (type == WStype_CONNECTED) { ws.quick(id); String s = String("build ") + rnet::VERSION; ws.sendTXT(id, s); s = "theme " + String(theme); ws.sendTXT(id, s); s = "sp " + String(sp); ws.sendTXT(id, s); s = "audio " + (meters.there(now) ? meters.other.toString() : String()); ws.sendTXT(id, s); sendMix(id); if (ui::live) sendLive(id); sendFrame(id); }
   else if (type == WStype_DISCONNECTED) { ui::keys.drop(who); notesOff(id); }
   else if (type == WStype_BIN && n == 3 && p[0] == 1) { if (p[2]) ui::keys.press(who, p[1], p[2] == 2, now); else ui::keys.release(who, p[1]); }
   else if (type == WStype_BIN && n == 2 && p[0] == 2 && p[1] < NSHORT) ui::run(p[1], now);
+  else if (type == WStype_BIN && n == 2 && p[0] == 9 && p[1] < L_OPS) ui::loopTap(who, p[1], now);
+  else if (type == WStype_BIN && n == 4 && p[0] == 4) mixer.set(p[1], p[2], p[3]);
   else if (type == WStype_BIN && n == 5 && p[0] == 3 && sp && !test) { int x = min(p[1] | p[2] << 8, W - 1), y = min<int>(p[3], H - 1); if (p[4] == 1) ui::down(x, y, now); else if (p[4] == 2) ui::move(x, y, now); else ui::up(now); }
   else if (type == WStype_BIN && n == 3 && (p[0] & 0xE0) == 0x80 && (p[0] & 15) < 14 && p[1] < 128 && p[2] < 128 && sp == 1 && tap::room() >= 3) {      // notes. Channels 15 and 16 are the buttons
     uint32_t& w = noteOn[id][p[0] & 15][p[1] >> 5]; if (p[0] & 16) w |= 1u << (p[1] & 31); else w &= ~(1u << (p[1] & 31)); for (int i = 0; i < 3; i++) tap::send(p[i]);
@@ -217,7 +233,7 @@ static void film(uint32_t now) {
 }
 static void button() {
   static uint32_t down = 0; static bool done = false; bool p = !digitalRead(PIN_BUTTON);
-  if (p && !down) { down = millis() | 1; done = false; }
+  if (p && !down) { down = millis(); if (!down) down = 1; done = false; }
   if (p && down && !done && millis() - down > 1000) { done = true; test = !test; redraw(); }
   if (!p && down) { if (!done && millis() - down > 30) nextTheme(); down = 0; }
 }
@@ -227,16 +243,24 @@ void setup() {
   tft.way = pref.getUChar("way", 1) & 3; tft.bgr = TFT_BGR; startScreen(); touch::load(tft.way);
   cv.setColorDepth(16); cv.setPsram(true);
   if (!cv.createSprite(W, H)) for (;;) { Serial.println("no memory for the picture: is this an N16R8 board, with OPI PSRAM?"); delay(1000); }
-  ui::cv = &cv; ui::pic = &pic; ui::send = showPart; ui::act = [](ui::Kind k) { if (k == ui::LOOK) nextTheme(); else if (glass) setupTouch(); };
+  ui::cv = &cv; ui::pic = &pic; ui::desk = &mixer; ui::ears = [] { return meters.there(millis()); }; ui::send = showPart; ui::act = [](ui::Kind k) { if (k == ui::LOOK) nextTheme(); else if (glass) setupTouch(); };
   ui::keys.out = [](const uint8_t* b, int n) { if (sp != 1) return true; if ((int)tap::room() < n) return false; for (int i = 0; i < n; i++) tap::send(b[i]); return true; };      // nobody there: forgotten, not kept for later
   letters(); ui::build(); drawWait(); tap::begin(); xTaskCreatePinnedToCore(feeder, "feeder", 3072, nullptr, 5, nullptr, 0);
   webPages(); rnet::begin("sp808-screen", "sp808_panel", "<<sp808_panel>>", drawUpdate); ws.onEvent(onWs);
 }
 void loop() {
   static uint32_t shown = 0, looked = 0, asks = 0, askAt = 0; static bool live = false, wsUp = false; static int missing = 0;
-  serial(); button(); uint32_t now = millis();
+  serial(); button(); uint32_t now = ui::clockNow = millis();
   if (rnet::restartAt) tap::hold = true;             // a restart needs both cores: with the tap still running the watchdog had to end it
-  { Clock c(0); rnet::poll(); } udpMidi(); if (rnet::up && !wsUp) { wsUp = true; ws.start(); }
+  { Clock c(0); rnet::poll(); } udpMidi(); meters.screenSide(rnet::up, now);
+  { static bool was = false; static uint32_t told = 0; bool is = meters.there(now); if (is != was) { was = is; ws.tell("audio " + (is ? meters.other.toString() : String())); ui::dirty = true; }
+    if (now - told >= 60) { told = now; if (meters.news) { meters.news = false; memcpy(ui::meter, meters.level, 4); uint8_t b[5] = {5, ui::meter[0], ui::meter[1], ui::meter[2], ui::meter[3]}; ws.screen(b, 5, false); } if (mixer.news) { mixer.news = false; sendMix(-1); } } }
+  { static uint32_t last = 0, count = 0; static bool was = false; if (now - last >= 80) { last = now;      // the values out of the SP-808's memory, when its OS sends them
+      xSemaphoreTake(inLock, portMAX_DELAY); if (sp == 0) stIn.clear(); bool is = stIn.on(), news = is && (!was || (stIn.count != count && memcmp(st.v, stIn.v, sizeof st.v))); count = stIn.count; if (news) st = stIn; else if (is) st.loop = stIn.loop; xSemaphoreGive(inLock);
+      if (is != was) { was = is; if (!is) { ws.tell("live 0"); ui::live = nullptr; } ui::dirty = true; }
+      if (is) { ui::live = &st; for (int i = 0; i < 4; i++) { mixer.real(i, 0, st.v[S_LEVEL + i], now); mixer.real(i, 1, st.v[S_PAN + i], now); mixer.real(i, 2, st.v[S_FX + i], now); mixer.real(i, 3, st.v[S_AUX + i], now); } mixer.real(4, 0, st.v[S_MAIN], now); mixer.real(4, 1, st.v[S_BALANCE], now); }
+      if (news) sendLive(-1); } }
+  { uint8_t b[3]; if (mixer.next(now, sp == 1 && tap::outHead == tap::outTail, b)) for (uint8_t x : b) tap::send(x); } if (rnet::up && !wsUp) { wsUp = true; ws.start(); }
   if (wsUp) { Clock t(1); ws.loop(); int c = ws.late(); if (c >= 0) sendFrame(c); }
   uint32_t heard = lastByte; now = millis(); bool on = fed || (heard && (int32_t)(now - heard) < 2000);      // the SP-808 went quiet = it is off
   if (now - askAt >= 500) { uint32_t a = tap::asked; uint8_t s = !on ? 0 : a - asks > 50 ? 1 : 2; asks = a; askAt = now; if (s != sp) { sp = s; if (s != 1) ui::keys.all(); ws.tell("sp " + String(sp)); } }

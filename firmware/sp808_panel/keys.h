@@ -24,8 +24,8 @@ struct Keys {
   bool put(uint8_t c, bool d, bool sh) { uint8_t b[3] = {uint8_t((d ? 0x90 : 0x80) | (c < 128 ? 15 : 14)), uint8_t(c & 127), uint8_t(d ? (sh ? 100 : 32) : 0)}; return out(b, 3); }
   void tick(uint32_t now) {
     for (int c = 0; c < 256; c++) {
-      if (!down[c] && owed[c]) { if (now - at[c] >= UP || !at[c]) if (put(c, true, asShift[c])) { down[c] = true; shift[c] = asShift[c]; owed[c]--; at[c] = now | 1; sent++; } }
-      else if (down[c] && (!held[c] || owed[c]) && now - at[c] >= DOWN && put(c, false, false)) { down[c] = false; at[c] = now | 1; }
+      if (!down[c] && owed[c]) { if (now - at[c] >= UP || !at[c]) if (put(c, true, asShift[c])) { down[c] = true; shift[c] = asShift[c]; owed[c]--; at[c] = now ? now : 1; sent++; } }
+      else if (down[c] && (!held[c] || owed[c]) && now - at[c] >= DOWN && put(c, false, false)) { down[c] = false; at[c] = now ? now : 1; }
     }
   }
 };

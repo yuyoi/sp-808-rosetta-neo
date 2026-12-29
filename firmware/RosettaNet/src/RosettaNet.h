@@ -9,6 +9,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <esp_task_wdt.h>
 #include "fwcheck.h"
 extern "C" bool verifyRollbackLater() { return true; }   // the core would approve a new program before it has done anything
 
@@ -30,6 +31,7 @@ x.open('POST','/update');x.setRequestHeader('X-Rosetta','1');x.send(d)}</script>
 static const char* slot() { const esp_partition_t* p = esp_ota_get_running_partition(); return p ? p->label : "?"; }
 static void fail(const String& why) { error = why; if (running) Update.abort(); running = false; if (onUpdate) onUpdate(-1); }
 static void chunk() {
+  feedLoopWDT();
   HTTPUpload& u = http.upload(); static bool first;
   if (u.status == UPLOAD_FILE_START) {
     error = ""; good = false; first = true; chk->reset();
@@ -52,6 +54,7 @@ static void connect() { if (ssid.length()) { trying = true; since = millis(); Wi
 static void load() { Preferences p; p.begin("home", true); ssid = p.getString("s", ""); pass = p.getString("p", ""); p.end(); }
 // mark = "<<program>>", name = the program without the marks
 static void begin(const char* hostname, const char* name, const char* mark, void (*cb)(int) = nullptr) {
+  esp_task_wdt_config_t dog = {.timeout_ms = 20000, .idle_core_mask = 1, .trigger_panic = true}; esp_task_wdt_reconfigure(&dog); enableLoopWDT();      // loop() stands still for 20 s: start again, nobody can reach the reset button in there
   static FwCheck c(mark); chk = &c; host = hostname; prog = name; onUpdate = cb;
   Serial.printf("%s %s, built %s, in %s\n", mark, host, VERSION, slot());
   static const char* keep[] = {"X-Rosetta"}; http.collectHeaders(keep, 1);

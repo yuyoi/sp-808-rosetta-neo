@@ -4,6 +4,8 @@ import os, pickle, random, sys
 H = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H, os.path.join(H, '..', 'tools')]
 import h8emu, os_patch as P
 img, boot, ram = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read(), pickle.load(open(sys.argv[3], 'rb'))
+ram = bytearray(ram); ram[0x3F000:0x3F030] = bytes(range(0x51, 0x81))         # a stack with something on it
+for i, at in enumerate(P.DISK): ram[at - 0x400000] = 0xB1 + 7 * i               # and a state of the disk
 
 
 class Cpu(h8emu.Emu):
@@ -49,10 +51,11 @@ def run(entry, frames=3, busy=0.0, seed=1, esp=None, midi=None):
         if a in (0xA00000, 0xA00001): old.append((a & 1, v)); return
         if a in (0x800000, 0x800001):
             if a == 0x800000 and v >= 0xC0: esp.write(v)
+            elif a == 0x800000 and 0x40 <= v < 0x80: stats.append((len(new), v)); esp.write(v)
             else: new.append((a & 1, v))
             return
         if midi is not None and a == P.MW and live[0]: midi.append(mem[P.MBUF + v])
-        if not 0x43E000 <= a < 0x43F010: other.add(a)
+        if not 0x43E000 <= a < 0x43F010 and a != P.TURN and not P.SNAP <= a < P.SNAP + 9: other.add(a)
         mem[a] = v
         if midi is not None and a == P.MW: mem[P.MR] = v                                # the OS takes it out at once
     e.rb, e.wb = rb, wb; e.code_lo, e.code_hi = 0, 0x1000000          # run the ROM's code and the RAM jump for real
@@ -62,6 +65,7 @@ def run(entry, frames=3, busy=0.0, seed=1, esp=None, midi=None):
         assert e.rl(P.VEC) == 0x5A000000 | P.ISR, hex(e.rl(P.VEC)); assert mem[0xFFFED2] == 0x0F, 'wait states'
     else: e.wl(P.VEC, 0x5A009C58)
     e.wl(P.STATE, 0x9CC4); e.wb(P.ROW, 0xFE); e.wl(0x401EB8, 0x40187A); e.wl(P.MCB, 0xBBF2); e.wl(P.MCB_RT, 0xBBF2); e.wb(P.MRT, 0xFF); e.wb(P.MW, 0xF0); e.wb(P.MR, 0xF0); e.exr = 4; live[0] = 1; other.clear(); n = steps = worst = 0
+    global stats; stats = []
     while len(old) < frames * 34 * 25:
         e.er[:7] = [0x01020304 * (i + 1) for i in range(7)]; keep = list(e.er[:7]); e.er[7] = 0x43F000; e.pc = P.VEC; n += 1
         for k in range(900):
@@ -84,6 +88,22 @@ for d, v in n1:
         else: raise SystemExit('command %02X' % v)
     else: fr[row * 24 + x] = v; x += 1
 want = ram[0x187A:0x187A + 816]; print('picture out of the ESP bytes = LCD RAM:', all(fr[r * 24 + c] == want[r * 24 + c] for r in range(34) for c in range(23)))
+n1 = run(True, frames=36)[1]
+# live values: put them together as the ESP does, from the two halves and the row command that follows
+seen, snaps, rows, k = {}, [], [n for n in range(len(n1)) if n1[n][0] == 0 and n1[n][1] & 0xC0 == 0x80], 0
+for (i, hi), (j, lo) in zip(stats[::2], stats[1::2]):
+    assert i == j and hi & 0x50 == 0x40 and lo & 0x50 == 0x50 and (hi ^ lo) & 0x20 == 0, 'halves'
+    r = next((n for n in rows if n >= i), None)
+    if r is not None and hi & 0x20 and n1[r][1] & 63 < 8:
+        if n1[r][1] & 63 == 0: snaps.append([])
+        if snaps: snaps[-1].append((hi & 15) << 4 | lo & 15)
+    if r is not None: seen.setdefault((n1[r][1] & 63) + (34 if hi & 0x20 else 0), set()).add((hi & 15) << 4 | lo & 15)
+real = lambda n: 0xFF if P.STATUS[n][0] == 'loop_mute' and b'\x43\xD0\x25' not in img[:P.AT - P.BASE] else ram[P.STATUS[n][1] - 0x400000]
+wrong = [(n, P.STATUS[n][0], seen.get(n), real(n)) for n in range(68) if not 34 <= n < 42 and seen.get(n) != {real(n)}]
+print('live values: %d of 68 seen, wrong %s' % (len(seen), wrong[:6])); assert not wrong
+at = lambda a: ram[a - 0x400000]; assert len(set(ram[0x3F000:0x3F030])) > 40; snaps = [s for s in snaps if len(s) == 8]
+for s in snaps: assert s[2:] == ([at(d) for d in P.DISK] if s[0] & 7 == 7 else [at(0x43F000 + (s[0] & 7) * 6 + i) for i in range(6)]) and s[1] == at(0x401861) and s[0] >> 3 == at(0x421D8B) & 1 | (at(0x410361) & 1) << 1 | (at(0x411B65) & 7) << 2, s
+print('snapshots of the main program: %d, all right, places %s' % (len(snaps), sorted({s[0] & 7 for s in snaps}))); assert {s[0] & 7 for s in snaps} == set(range(8))
 want = bytes(random.Random(5).randrange(256) for _ in range(600))
 for miss in (0, .05, .3):
     got = []; p = Esp(want, miss); o2, n2, *_ = run(True, frames=40, esp=p, midi=got)

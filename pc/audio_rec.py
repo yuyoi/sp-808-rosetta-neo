@@ -53,7 +53,8 @@ def record(source):
         last = seq; count += 1; pcm += d[HEAD.size:]
         if r10: rates.append(r10 * 10)
     r = sorted(rates)[len(rates) // 2] if rates else 44100
-    return min((32000, 44100, 48000), key=lambda x: abs(x - r)), bytes(pcm), count, lost
+    near = min((32000, 44100, 48000), key=lambda x: abs(x - r))
+    return near if abs(near - r) < near / 200 else r, bytes(pcm), count, lost
 
 
 def save(name, rate, pcm):

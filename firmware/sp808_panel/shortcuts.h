@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 struct Shortcut { uint8_t sheet; const char* name; const char* what; uint8_t key; bool shift; int8_t tile, tab; };
-static const char* const SHEETS[] = {"PAGES", "SYNTH", "EFFECTS", "MIXER", "ROLAND"}; constexpr int NSHEET = 5;
+static const char* const SHEETS[] = {"PAGES", "SYNTH", "EFFECTS", "MIXER", "ROLAND", "TRACKS"}; constexpr int NSHEET = 6;
 static const Shortcut SHORTCUTS[] = {
   {0, "HOME", "The home menu. A playing loop plays on", 0, false, -1, -1},
   {0, "MPC", "Pads and sampling", 0, false, 0, -1},
@@ -43,5 +43,9 @@ static const Shortcut SHORTCUTS[] = {
   {4, "MIXER", "Master, effects and AUX", 0xF3, true, -2, -1},
   {4, "D BEAM", "D Beam setup", 0xD0, true, -2, -1},
   {4, "STATUS", "Song and disk information", 0xF2, true, -2, -1},
+  {5, "TRACK A", "Level, balance, sends, EQ", 0x50, true, -2, -1},
+  {5, "TRACK B", "Level, balance, sends, EQ", 0x51, true, -2, -1},
+  {5, "TRACK C", "Level, balance, sends, EQ", 0x52, true, -2, -1},
+  {5, "TRACK D", "Level, balance, sends, EQ", 0x53, true, -2, -1},
 };
 constexpr int NSHORT = sizeof SHORTCUTS / sizeof *SHORTCUTS;

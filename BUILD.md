@@ -73,7 +73,7 @@ A click-to-install **Rosetta ESP Flasher** is planned. Until then:
 4. The PC does not see the board? Hold BOOT, tap RST, let go of BOOT.
 5. Wi-Fi: `python pc\wifi_login.py COM7`. It asks for the name and password, and they are kept only in the ESP. 2.4 GHz only.
 
-After that, updates go over Wi-Fi: open `http://sp808-screen.local/update` (ESP 1) or `http://sp808.local` (ESP 2), or use `build.ps1 -Wifi sp808-screen.local`.
+After that, updates go over Wi-Fi: open `http://sp808-screen.local/update` (ESP 1) or `http://sp808.local/update` (ESP 2), or use `build.ps1 -Wifi sp808-screen.local`.
 A program for the other board is refused, and one that does not start is dropped again.
 **The update page has no password:** anyone on your Wi-Fi can use it.
 
@@ -84,7 +84,7 @@ CS4 and the picture stay quiet until the new OS file is in.
 
 ## 6. The OS file
 
-You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested with v2.11.
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.13. After the update the SP-808 may start without its disk (seen after both updates we did): switch it off and on once.
 
 ```
 python -I os/os_patch.py SP808.PRG out/SP808.PRG
@@ -106,10 +106,12 @@ If an update ever goes wrong, power on with the **EFFECTS button above fader B**
 
 - **Phone, tablet or PC: `http://sp808-screen.local`**. Pads, all buttons, a piano, the shortcuts, and the touch screen itself. Up to five at once
 - PC keyboard: pads are `Z X C V`, `A S D F`, `Q W E R`, `1 2 3 4`. Arrows, Enter and Esc work too
+- **MIX:** the SP-808's own mixer, plus LISTEN and RECORD for the outputs A and B. The values come from the SP-808 itself. A dash means: this one has not come in yet, or the OS file has an older picture output that does not send them
+- Everything sounds slow and low? VARI is on. Press VARI once
 - Touch screen: tap it once, then the middle of the four crosses. After that it knows where your finger is
 - On LIVE the edges of the picture are the arrow keys
 - **The page has no password:** anyone on your Wi-Fi can press the buttons
-- The shortcuts know the home menu of Rosetta v2.11. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
+- The shortcuts know the home menu of Rosetta v2.11 to v2.13. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
 - Press a button from the PC: `python pc/sp808_wifi_midi.py sp808-screen.local PAD1`
 - Record tracks A and B: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav` and `take1_B.wav`
 
@@ -117,7 +119,7 @@ If an update ever goes wrong, power on with the **EFFECTS button above fader B**
 
 They need your own Roland boot ROM and a memory copy of a running unit, which are not in here.
 `os/test_os_patch.py` (picture and MIDI), `os/test_update.py` (the OS updates itself), `os/test_rescue.py` (the rescue copy).
-**Run all three on every new OS file before it goes on a card.** `test/*.cpp` run on any PC: `logic_test` (buttons, touch, shortcuts against a made-up SP-808 that misses presses), `receipt_test` (the way back on a noisy bus), `panel_test` (the drawing; it wants a picture: `python -c "import urllib.request as u; open('pic.bin','wb').write(bytes.fromhex(u.urlopen('http://sp808-screen.local/frame').read().decode()))"`, then `panel_test pic.bin out.ppm`).
+**Run all three on every new OS file before it goes on a card.** `test/*.cpp` run on any PC: `logic_test` (buttons, touch, shortcuts against a made-up SP-808 that misses presses), `receipt_test` (the way back on a noisy bus), `pack_test` (the sound packing, with the page's own code), `panel_test` (the drawing; it wants a picture: `python -c "import urllib.request as u; open('pic.bin','wb').write(bytes.fromhex(u.urlopen('http://sp808-screen.local/frame').read().decode()))"`, then `panel_test pic.bin out.ppm`).
 
 ## Planned: Pico 2 version
 

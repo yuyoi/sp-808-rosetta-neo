@@ -21,12 +21,16 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 | Live picture from the SP-808, seen in a web browser | **works on a real SP-808EX** |
 | Pressing pads and buttons over Wi-Fi | **works on a real SP-808EX** |
 | Tracks A and B as two separate stereo recordings over Wi-Fi | **works on a real SP-808EX** (32 kHz, no packet lost in the test) |
-| Updating the ESPs over Wi-Fi | **works** (screen board) |
+| Updating the ESPs over Wi-Fi | **works**, both boards |
 | 3.0" colour screen | shows a stored SP-808 picture on the bench. Not run inside the SP-808 yet |
 | Track C | wired, no ESP code yet |
 | **Phone page:** pads, buttons, piano, live picture, several phones at once | **works on a real SP-808EX** |
-| **38 shortcuts:** one tap to any Rosetta page, and to Roland's own pages (save, play list, time stretch, pitch, FX info, mixer) | **works on a real SP-808EX**, all 38 checked |
-| Touch pages: LIVE, PADS, KEYS, TRACKS, ROSETTA, 8 colour themes | run on the real unit, tapped over Wi-Fi. **Not tried on the real touch film yet** |
+| **Mixer:** level, pan, FX and AUX send of tracks A-D, and the master, from the phone or the touch page | **works on a real SP-808EX**, checked on Roland's own pages |
+| Listen to the outputs on the phone page, and record them there to WAV | **works on a real SP-808EX**, tried in a PC browser with real pads. Not on a phone yet |
+| Live values from the SP-808 (tempo, bank, page, fader positions, pad lamps) | **works on a real SP-808EX**. Track meters: emulator only |
+| Looper page: record, play, stop, mute, undo, clear, and a bar that shows where the loop is | needs Rosetta v2.12 or newer. Tested with a stand-in on a PC. **No loop recorded on a unit with it yet** |
+| **42 shortcuts:** one tap to any Rosetta page, and to Roland's own pages (save, play list, time stretch, pitch, FX info, mixer, tracks) | **works on a real SP-808EX**, all 42 used, also on v2.12 |
+| Touch pages: LIVE, PADS, KEYS, TRACKS, MIX, ROSETTA, 8 colour themes | run on the real unit, tapped over Wi-Fi. **Not tried on the real touch film yet** |
 | Samples and songs over Wi-Fi | plan |
 | **Rosetta ESP Flasher:** plug in the board, pick it, click install | plan |
 
@@ -34,8 +38,9 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 
 - **ESP 1, screen.** A small addition to the Rosetta OS sends every byte meant for the old LCD to the option slot too. ESP 1 reads it there and draws it in colour.
   It can also answer: MIDI bytes go back the same way, so a phone or PC can press pads and buttons.
-- **ESP 2, audio.** The option slot carries the digital audio for Roland's output board (SP808-OP1). ESP 2 reads it and sends it to the PC.
+- **ESP 2, audio.** The option slot carries the digital audio for Roland's output board (SP808-OP1). ESP 2 reads it and sends it to the PC or the phone, packed without loss. The two ESPs find each other by themselves.
 - The shortcuts watch the picture that comes back: a press the SP-808 missed is pressed again, and a loop that plays goes on playing. Buttons that record on the MPC page are never pressed twice.
+- Both ESPs start again by themselves if their program ever stands still for 20 seconds.
 - The old LCD stays plugged in. The SP-808 does not start without it.
 
 **Not for a unit with Roland's SP808-OP1 (SCSI) board.** Neo uses the same slot and the same address.
