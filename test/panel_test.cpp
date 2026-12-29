@@ -22,7 +22,7 @@ struct FakeBus { Chip c; void word(bool d, uint16_t v) { c.byte(d, v >> 8); c.by
 struct Canvas {
   std::vector<uint16_t> m = std::vector<uint16_t>(W * H); long off = 0; uint16_t* pixels() { return m.data(); }
   void fillRect(int x, int y, int w, int h, uint16_t c) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) if (i < 0 || j < 0 || i >= W || j >= H) off++; else m[j * W + i] = c << 8 | c >> 8; }
-  void setTextColor(uint16_t) {} void drawString(const char*, int, int) {}
+  void setTextColor(uint16_t) {} void drawString(const char*, int, int) {} void small(const char*, int, int) {}
 };
 int main(int n, char** a) {
   if (n < 3) return 2;

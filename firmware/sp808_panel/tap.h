@@ -5,6 +5,7 @@
 #include <driver/dedic_gpio.h>
 #include <hal/dedic_gpio_cpu_ll.h>
 #include "config.h"
+#include "receipt.h"
 namespace tap {
 constexpr uint32_t RING = 4096;
 static uint32_t ring[RING];
@@ -27,14 +28,15 @@ static inline __attribute__((always_inline)) bool high() { return dedic_gpio_cpu
 constexpr uint32_t OUTQ = 512;
 static volatile uint8_t outq[OUTQ]; static volatile uint32_t outHead = 0, outTail = 0, asked = 0, answered = 0, taken = 0;
 static uint32_t spread[256], DATA = 0, Q = 0;        // a byte as GPIO bits; all eight lines; the lines of C0
+static volatile bool flush = false;                  // forget what is waiting
 static bool send(uint8_t b) { uint32_t h = outHead; if (h - outTail >= OUTQ) return false; outq[h & (OUTQ - 1)] = b; __sync_synchronize(); outHead = h + 1; return true; }
 static uint32_t room() { return OUTQ - (outHead - outTail); }
 static void IRAM_ATTR answer(uint32_t q) {
-  static DRAM_ATTR uint8_t seq = 0; static DRAM_ATTR bool offered = false;
-  uint32_t n = outTail; if (q == 0) asked = asked + 1;
+  static DRAM_ATTR Receipt r; uint32_t n = outTail;
+  if (q == 0) { asked = asked + 1; if (flush) { outTail = n = outHead; r.ever = r.twice = 0; flush = false; } }
   if (n == outHead) return;
-  if (q == 3) { if (offered) { offered = false; seq ^= 1; outTail = n + 1; taken = taken + 1; } return; }
-  uint8_t b = outq[n & (OUTQ - 1)], a = q == 0 ? 0xA4 | seq : q == 1 ? b : (uint8_t)~b;
+  r.ask(q); if (q == 3) { if (r.got()) { outTail = n + 1; taken = taken + 1; } return; }
+  uint8_t b = outq[n & (OUTQ - 1)], a = q == 0 ? 0xA4 | r.seq : q == 1 ? b : (uint8_t)~b;
   REG_WRITE(GPIO_OUT_W1TS_REG, spread[a]); REG_WRITE(GPIO_OUT_W1TC_REG, spread[a ^ 255]);      // ready, but not on the wires yet
   const uint32_t us = ESP.getCpuFreqMHz(); uint32_t t = ESP.getCycleCount(), done = 0; bool gave = false;
   while (ESP.getCycleCount() - t < 10 * us) {
@@ -46,7 +48,7 @@ static void IRAM_ATTR answer(uint32_t q) {
       REG_WRITE(GPIO_ENABLE_W1TC_REG, DATA); gave = true; done = ESP.getCycleCount();
     } else if (gave && ESP.getCycleCount() - done > us / 2) break;
   }
-  if (gave) { answered = answered + 1; if (q == 0) offered = true; }
+  if (gave) { answered = answered + 1; r.read(q); }
 }
 static void IRAM_ATTR task(void*) {
   static const int pin[3] = {PIN_WR, PIN_CS, PIN_RD}; dedic_gpio_bundle_config_t c = {}; c.gpio_array = pin; c.array_size = 3; c.flags.in_en = 1; dedic_gpio_bundle_handle_t h0;
