@@ -28,7 +28,7 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 | **Mixer:** level, pan, FX and AUX send of tracks A-D, and the master, from the phone or the touch page | **works on a real SP-808EX**, checked on Roland's own pages |
 | Listen to the outputs on the phone page, and record them there to WAV | **works on a real SP-808EX**, tried in a PC browser with real pads. Not on a phone yet |
 | Live values from the SP-808 (tempo, bank, page, fader positions, pad lamps) | **works on a real SP-808EX**. Track meters: emulator only |
-| Looper page: record, play, stop, mute, undo, clear, and a bar that shows where the loop is | needs Rosetta v2.12 or newer. Tested with a stand-in on a PC. **No loop recorded on a unit with it yet** |
+| Looper page: record, play, stop, mute, undo, clear, and a bar that shows where the loop is | needs Rosetta v2.15 or newer: older ones get the length of a loop wrong. **Works on a real SP-808EX:** takes of 1 to 22 s, overdub, play, stop, undo, clear, with VARI on. Mute is not checked by ear yet: the Wi-Fi sound comes before all level controls |
 | **42 shortcuts:** one tap to any Rosetta page, and to Roland's own pages (save, play list, time stretch, pitch, FX info, mixer, tracks) | **works on a real SP-808EX**, all 42 used, also on v2.12 |
 | Touch pages: LIVE, PADS, KEYS, TRACKS, MIX, ROSETTA, 8 colour themes | run on the real unit, tapped over Wi-Fi. **Not tried on the real touch film yet** |
 | Samples and songs over Wi-Fi | plan |

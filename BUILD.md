@@ -84,7 +84,7 @@ CS4 and the picture stay quiet until the new OS file is in.
 
 ## 6. The OS file
 
-You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.13. After the update the SP-808 may start without its disk (seen after both updates we did): switch it off and on once.
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.15. After the update the SP-808 may start without its disk (seen after all four updates we did): switch it off and on once.
 
 ```
 python -I os/os_patch.py SP808.PRG out/SP808.PRG
@@ -111,7 +111,7 @@ If an update ever goes wrong, power on with the **EFFECTS button above fader B**
 - Touch screen: tap it once, then the middle of the four crosses. After that it knows where your finger is
 - On LIVE the edges of the picture are the arrow keys
 - **The page has no password:** anyone on your Wi-Fi can press the buttons
-- The shortcuts know the home menu of Rosetta v2.11 to v2.13. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
+- The shortcuts know the home menu of Rosetta v2.11 to v2.15. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
 - Press a button from the PC: `python pc/sp808_wifi_midi.py sp808-screen.local PAD1`
 - Record tracks A and B: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav` and `take1_B.wav`
 

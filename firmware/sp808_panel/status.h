@@ -3,7 +3,7 @@
 // The numbers below are the places in os_patch.STATUS. No Arduino code: test/logic_test.cpp runs it on a PC.
 #pragma once
 #include <stdint.h>
-enum StatusAt : uint8_t { S_TEMPO = 0, S_BANK = 2, S_SCREEN = 3, S_PAGE = 4, S_TILE = 5, S_TRANSPORT = 6, S_MUTE = 7, S_STATE = 8, S_LOOPS = 9, S_METER = 10, S_LEN = 18, S_FADER = 20, S_LEVEL = 24, S_MAIN = 28, S_PAN = 29, S_BALANCE = 33, S_FX = 42, S_AUX = 46, S_LAMP = 50, S_CLOCK = 64, S_POS = 65, S_SNAP = 34, S_COUNT = 68 };
+enum StatusAt : uint8_t { S_TEMPO = 0, S_BANK = 2, S_SCREEN = 3, S_PAGE = 4, S_TILE = 5, S_TRANSPORT = 6, S_MUTE = 7, S_STATE = 8, S_LOOPS = 9, S_METER = 10, S_LEN = 18, S_FADER = 20, S_LEVEL = 24, S_MAIN = 28, S_PAN = 29, S_BALANCE = 33, S_FX = 42, S_AUX = 46, S_LAMP = 50, S_UNITS = 56, S_CLOCK = 64, S_POS = 65, S_SNAP = 34, S_COUNT = 68 };
 // Where the loops are, in ms. The OS moves its position only on its own page: on Roland's screens the bytes stand still and this runs on by itself. The position comes in three
 // pieces, so one that does not fit to the time that passed is only believed when the next one says the same.
 struct LoopClock {
@@ -11,10 +11,11 @@ struct LoopClock {
   uint32_t now(uint32_t t) const { return ok && len ? (base + (t - at)) % len : 0; }
   uint16_t part(uint32_t t) const { return ok && len ? uint64_t(now(t)) * 65536 / len : 0; }
   int off(uint32_t a, uint32_t b) const { int d = (int)(a % len) - (int)(b % len), l = len; return d > l / 2 ? d - l : d < -l / 2 ? d + l : d; }
-  void feed(bool runs, uint32_t ms, uint32_t r, uint32_t t) {
+  // units: the loop's length as the position counts it (patch COLOUR 5, right at any speed and with VARI). 0 = an older patch: 44.1 kHz without VARI
+  void feed(bool runs, uint32_t ms, uint32_t r, uint32_t t, uint32_t units = 0) {
     if (!runs || !ms) { ok = maybe = false; raw = ~0u; return; }
     if (ms != len) { ok = maybe = false; len = ms; raw = ~0u; } if (r == raw) return;
-    raw = r; uint32_t p = uint64_t(r) * 4000 / 11025; if (p >= len + 6) return; p %= len;
+    raw = r; bool fits = units > len && units < len * 4; uint32_t p = fits ? uint64_t(r) * len / units : uint64_t(r) * 4000 / 11025; if (p >= len + 6) return; p %= len;
     int d = ok ? off(p, now(t)) : 9999; if (d > -50 && d < 50) { base = (now(t) + len + d / 4) % len; at = t; maybe = false; return; }
     if (maybe) { d = off(p, cand + (t - candAt)); if (d > -50 && d < 50) { ok = true; base = p; at = t; maybe = false; return; } } maybe = true; cand = p; candAt = t;
   }
@@ -32,7 +33,7 @@ struct Status {
       posRow = i == S_POS ? 1 : posRow && i == S_POS + posRow ? posRow + 1 : 0; } else posRow = 0; gap(); }
   }
   // after every write, with the time: the three pieces of the position only count when they came one after the other
-  void tick(uint32_t t) { if (posRow == 3) { posRow = 0; if (on()) loop.feed(v[S_CLOCK] & 1, v[S_LEN] << 8 | v[S_LEN + 1], v[S_POS] << 16 | v[S_POS + 1] << 8 | v[S_POS + 2], t); } }
+  void tick(uint32_t t) { if (posRow == 3) { posRow = 0; if (on()) loop.feed(v[S_CLOCK] & 1, v[S_LEN] << 8 | v[S_LEN + 1], v[S_POS] << 16 | v[S_POS + 1] << 8 | v[S_POS + 2], t, v[S_UNITS] << 16 | v[S_UNITS + 2] << 8 | v[S_UNITS + 4]); } }
   // the looper: loop n is 0 empty, 1 recording, 2 being saved, 3 playing, 4 muted, 5 stopped
   int loopIs(int n) const { int s = v[S_STATE], c = v[S_LOOPS]; return n < c ? (s == 5 ? 5 : v[S_MUTE] >> n & 1 ? 4 : 3) : n > c ? 0 : s == 1 || s == 4 ? 1 : s == 2 ? 2 : 0; }
   bool looper() const { return v[S_MUTE] != 0xFF; }                                            // v2.12 or newer: its keys are there

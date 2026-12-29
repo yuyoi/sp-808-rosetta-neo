@@ -17,13 +17,15 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 from h8asm import Asm
 BASE, SIZE, AT, SITE, OLD = 0x100000, 0xC0000, 0x1BF800, 0x12667A, 0x126686      # SITE: jsr OLD, right after the OS cleared its RAM
-ISR = AT + 8 + 38
+ISR = AT + 8 + 48
 VEC, CMD, DATA = 0x400100, 0x800000, 0x800001
 SEQ = 0x400007                                                                    # RAM jump table, reset slot: nothing ever jumps there
 MW, MR, MBUF, MTIME, MCB_RT, MCB, MRT = 0x4017EE, 0x4017EF, 0x4012EE, 0x4013EE, 0x401F2A, 0x401F2E, 0x401F35     # boot ROM: MIDI in
 TURN = 0x400006                                                                   # also in the reset slot: which half of STATUS
 SNAP = 0x43DFF0                                                                   # 9 bytes of Rosetta's spare RAM: `snap`
 DISK = [0x40F446, 0x40F447, 0x401000, 0x401001, 0x40101E, 0x40101F]               # volume (word, 0 = none), running disk command, drive there, last error (word)
+WIN = SNAP + 10                                                                   # long: `snap` shows 36 bytes from here instead of the stack, 0 = off. Set it with four of Rosetta's POKEs
+DRIVE, REGS = 0x401001, [0x60001C, 0x600004, 0x600006, 0x600008, 0x60000A]        # the drive's own registers, only read while the OS has no drive. Never 0x60000E: reading it takes an interrupt away
 STATE, SRC, ROW = 0x401EAE, 0x401EAA, 0x401EB6                                   # boot ROM: next step, next byte's address, row command
 
 STRIP, LAMP, METER = 0x426DDE, 0x427390, 0x4277FC                                 # 0x12 a channel: level +4, pan +5, AUX +7, FX +9 / a word per key row / 6 a channel
@@ -33,13 +35,15 @@ STATUS = [('tempo_hi', 0x40328E), ('tempo_lo', 0x40328F), ('bank', 0x40323C), ('
     + [('level%d' % g, STRIP + 0x12 * g + 4) for g in range(4)] + [('main', STRIP + 0x6C + 4)] + [('pan%d' % g, STRIP + 0x12 * g + 5) for g in range(4)] + [('balance', STRIP + 0x6C + 5)] \
     + [('snap%d' % i, SNAP + i) for i in range(8)] + [('fx%d' % g, STRIP + 0x12 * g + 9) for g in range(4)] + [('aux%d' % g, STRIP + 0x12 * g + 7) for g in range(4)] \
     + [('lamp%X_%s' % (r, 'hl'[k]), LAMP + 2 * r + k) for r in (1, 2, 3, 5, 6, 0xC, 0xF) for k in (0, 1)] + [('loop_clock', 0x43C185)] + [('loop_pos%d' % i, 0x43C19D + i) for i in range(3)]      # position: units of 16 samples
+for _i, _r in enumerate((5, 6, 0xC)): STATUS[STATUS.index(('lamp%X_h' % _r, LAMP + 2 * _r))] = ('loop_len%d' % _i, 0x43C199 + _i)      # the loop's length in the same units. No lamps in those halves
 
 
 def code(mutes=True):                                                             # mutes: the looper of v2.12. Before, that byte means nothing: FFh is sent
     a = Asm(AT)
-    a.raw(b'COLOUR 3')                                                           # tag, 8 bytes
+    a.raw(b'COLOUR 5')                                                           # tag, 8 bytes
     a.label('start'); a.push_l(0); a.raw(b'\x7A\x00\x5A'); a.raw(ISR.to_bytes(3, 'big'))    # mov.l #(jmp isr),er0
     a.mov_l_to_abs(0, VEC)                                                       # one instruction: no interrupt can see half of it
+    a.raw(b'\x1A\x80'); a.mov_l_to_abs(0, WIN)                                   # sub.l er0,er0
     a.raw(bytes.fromhex('6A18FED27000' '6A18FED27010'))                          # WCRH bits 0-1: 3 wait states for the slot, as the LCD has (Roland: none,
     a.pop_l(0); a.jmp(OLD)                                                       # a write of ~60 ns is too short for the ESP)
     a.label('isr')
@@ -95,7 +99,8 @@ def code(mutes=True):                                                           
     for _ in range(16): a.nop()
     a.pop_l(2); a.pop_l(1); a.pop_l(0); a.rts()
     # ---- where was the main program just now? Every second picture, so also while it stands still. Byte 0: bits 0-2 = k, 3 = (421D8Ah) is 1, 4 = (410360h) is 1, 5-7 = (411B65h);
-    # byte 1 = the 1 ms tick; bytes 2-7 = its stack from k x 6 on, but with k = 7 the state of the disk (DISK). Every other time k = 0: there lies what the interrupt saved, with the PC
+    # byte 1 = the 1 ms tick; bytes 2-7 = its stack from k x 6 on, but with k = 7 the state of the disk (DISK). Every other time k = 0: there lies what the interrupt saved, with the PC.
+    # With WIN set k = 1-6 is memory: 6 bytes from WIN + 6 x (k - 1), and byte 1 the low byte of WIN. Without a drive k = 6 is always REGS, then D7h
     a.label('snap'); a.push_l(0); a.push_l(1); a.push_l(2)
     a.mov_b_from_abs(SNAP + 8, 'r0l'); a.inc_b('r0l'); a.and_b_imm(15, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 8)
     a.mov_b_rr('r0l', 'r1l'); a.shlr_b('r1l'); a.btst_imm(0, 'r0l'); a.bne('n_odd'); a.mov_b_imm(0, 'r1l')
@@ -105,8 +110,16 @@ def code(mutes=True):                                                           
     a.or_b_rr('r1l', 'r0h'); a.mov_b_to_abs('r0h', SNAP); a.mov_b_from_abs(0x401861, 'r0h'); a.mov_b_to_abs('r0h', SNAP + 1)
     a.cmp_b_imm(7, 'r1l'); a.bne('n_stack')
     for i, at in enumerate(DISK): a.mov_b_from_abs(at, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 2 + i)
-    a.bra('n_end'); a.label('n_stack')
+    a.bra16('n_end'); a.label('n_stack')
+    a.cmp_b_imm(0, 'r1l'); a.beq16('n_pc'); a.cmp_b_imm(6, 'r1l'); a.bne('n_win'); a.mov_b_from_abs(DRIVE, 'r0l'); a.bne('n_win')
+    for i, at in enumerate(REGS): a.mov_b_from_abs(at, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 2 + i)
+    a.mov_b_imm(0xD7, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 7); a.bra16('n_end')
+    a.label('n_win'); a.mov_b_from_abs(WIN + 1, 'r0l'); a.cmp_b_imm(0x10, 'r0l'); a.bcs('n_pc'); a.cmp_b_imm(0x5F, 'r0l'); a.bcc('n_pc')      # flash and RAM only, never a chip
+    a.mov_b_from_abs(WIN + 3, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 1); a.mov_l_from_abs(WIN, 0)
+    a.add_b_imm(0xFF, 'r1l'); a.mov_b_imm(6, 'r2l'); a.mulxu_b('r2l', 1); a.extu_l(1); a.add_l_rr(0, 1); a.mov_l_imm(SNAP + 2, 2); a.bra('n_copy')
+    a.label('n_pc')
     a.mov_b_imm(6, 'r2l'); a.mulxu_b('r2l', 1); a.extu_l(1); a.add_l_rr(7, 1); a.add_l_imm(12 + 4 + 12 + 4 + 8, 1); a.mov_l_imm(SNAP + 2, 2)      # pushed here, bsr snap, pushed in stat, bsr stat, pushed in isr
+    a.label('n_copy')
     for _ in range(6): a.mov_b_ldinc(1, 'r0l'); a.mov_b_st('r0l', 2); a.adds1(2)
     a.label('n_end'); a.pop_l(2); a.pop_l(1); a.pop_l(0); a.rts()
     a.align2(); a.label('table')

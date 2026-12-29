@@ -69,6 +69,10 @@ int main() {
     for (int pic = 0; pic < 400; pic++) for (int r = 0; r < 34; r++) { int h = pic & 1, i = r + 34 * h; bool lost = rand() % 20 == 0; if (!lost) t.write(false, 0x40 | h << 5 | want[i] >> 4); if (rand() % 20) t.write(false, 0x50 | h << 5 | (want[i] & 15)); t.write(false, 0x20); t.write(false, 0x80 | r); for (int k = 0; k < 23; k++) t.write(true, rand());
       if (pic > 40) wrong += t.v[i] != want[i]; }
     Status u; for (int r = 0; r < 340; r++) { u.write(false, 0x20); u.write(false, 0x80 | r % 34); } ok(!early && t.on() && !wrong && !u.on() && !u.count, "live values: right although halves get lost, and off with an older OS"); }
+  for (double rate : {44100.0, 30870.0, 32000.0, 22400.0, 48510.0}) {                        // the loop clock with the length in units: any speed
+    LoopClock c; uint32_t len = 3717, units = uint32_t(len * rate / 16000), t = 9000; int worst = 0; double pos = 0;
+    for (int i = 0; i < 2000; i++, t += 80, pos += 80) { c.feed(true, len, uint32_t(fmod(pos, len) * rate / 16000), t, units); if (i > 5) { int d = abs(c.off(uint32_t(fmod(pos, len)), c.now(t))); if (d > worst) worst = d; } }
+    char n[60]; snprintf(n, sizeof n, "loop clock at %.0f Hz: %d ms off at most", rate, worst); ok(c.ok && worst < 6, n); }
   { LoopClock c; uint32_t len = 3717, t = 5000; int worst = 0, wild = 0; double pos = 0; auto units = [](double ms) { return uint32_t(ms * 2.75625); };      // the loop clock: late, torn and standing still
     for (int i = 0; i < 3000; i++, t += 80, pos += 80) { uint32_t late = rand() % 6, r = units(fmod(pos + len - late, len)); if (rand() % 25 == 0) { r ^= 0x100; wild++; } bool away = i > 1000 && i < 1700; static uint32_t stuck; if (!away) stuck = r; c.feed(true, len, stuck, t);
       if (i > 20) { int d = c.ok ? abs(c.off(c.now(t), uint32_t(fmod(pos, len)))) : 9999; if (d > worst) worst = d; } }
