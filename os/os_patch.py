@@ -2,7 +2,7 @@
 also goes to the option slot (CS4, 0x800000 / 0x800001), where the ESP32 listens. The old LCD keeps working as before.
 NOT for a unit with Roland's SP808-OP1 (SCSI) board: its chip sits at the same address and would get the picture as commands.
 
-    python -I os/os_patch.py SP808.PRG out/SP808.PRG      (a raw 768 KB image works too)
+    python -I os/os_patch.py SP808.PRG out/SP808.PRG      (a raw 768 KB image works too; --auto: see AUTO below)
 
 How: the boot ROM's LCD interrupt runs through a jump in RAM (0x400100 -> 0x9C58). One call at the OS start is led over our `start`, which points
 that jump to our `isr`. That one repeats the ROM's own busy test, sends the byte the ROM is about to send, then goes on in the ROM's code.
@@ -144,7 +144,10 @@ OUTS = [(0x11FDE6, '460A', '0000'),                  # 'apply all': bne = off ->
         (0x120B04, '460E', '46F4')]                  # a track's settings change: off -> goes to the 'on' value
 
 
-def patch(img):
+AUTO = 0x1BFFD9                                       # Rosetta v2.23 on: what LAB > UPDATE > OVER WI-FI is at power-on. 0 = ASK, 1 = AUTO: updates start without YES on the unit
+
+
+def patch(img, auto=False):
     img = bytearray(img); c = code(b'\x43\xD0\x25' in img); o, s = AT - BASE, SITE - BASE
     assert len(img) == SIZE and img[4:12] == b'TS25ESYS' and img[:32] == img[-32:], 'not an SP-808 OS image'
     if img[o:o + 8] == c[:8]: sys.exit('this file has the colour screen output already')
@@ -160,12 +163,17 @@ def patch(img):
         k = at - BASE
         if img[k:k + 2] != bytes.fromhex(old): sys.exit('the track outputs at %06X differ' % at)
         img[k:k + 2] = bytes.fromhex(new)
+    if auto:
+        if b'OVER WI-FI' not in img: sys.exit('--auto needs Rosetta v2.23 or newer')
+        if img[AUTO - BASE]: sys.exit('the byte at %06X is taken' % AUTO)
+        img[AUTO - BASE] = 1
     img[o:o + len(c)] = c; img[s:s + 4] = b'\x5E' + (AT + 8).to_bytes(3, 'big')
     return bytes(img)
 
 
 if __name__ == '__main__':
+    auto = '--auto' in sys.argv; sys.argv = [x for x in sys.argv if x != '--auto']
     d = open(sys.argv[1], 'rb').read(); h = d[:len(d) - SIZE] if len(d) == SIZE + 8 else b''
     assert h in (b'', bytes.fromhex('00100000001C0000')), 'unknown file header'
-    n = h + patch(d[len(h):]); os.makedirs(os.path.dirname(os.path.abspath(sys.argv[2])), exist_ok=True); open(sys.argv[2], 'wb').write(n)
+    n = h + patch(d[len(h):], auto); os.makedirs(os.path.dirname(os.path.abspath(sys.argv[2])), exist_ok=True); open(sys.argv[2], 'wb').write(n)
     print('%s: %d bytes changed, %d bytes of code at %06X' % (sys.argv[2], sum(x != y for x, y in zip(d, n)), len(code()), AT))

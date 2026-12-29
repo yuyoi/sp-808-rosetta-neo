@@ -11,6 +11,7 @@
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
 #include "fwcheck.h"
+#include "lock.h"
 extern "C" bool verifyRollbackLater() { return true; }   // the core would approve a new program before it has done anything
 
 namespace rnet {
@@ -32,20 +33,21 @@ static const char* slot() { const esp_partition_t* p = esp_ota_get_running_parti
 static void fail(const String& why) { error = why; if (running) Update.abort(); running = false; if (onUpdate) onUpdate(-1); }
 static void chunk() {
   feedLoopWDT();
-  HTTPUpload& u = http.upload(); static bool first;
+  HTTPUpload& u = http.upload(); static bool first; static lock::Sum sum;
   if (u.status == UPLOAD_FILE_START) {
-    error = ""; good = false; first = true; chk->reset();
+    error = ""; good = false; first = true; chk->reset(); sum.start();
     if (http.header("X-Rosetta") != "1") { error = "Use the update page."; return; }        // a web page elsewhere can not send this header
     if (onUpdate) onUpdate(0);
     if (Update.begin(UPDATE_SIZE_UNKNOWN)) running = true; else fail(Update.errorString());
   } else if (u.status == UPLOAD_FILE_WRITE && running) {
     if (first && !FwCheck::isApp(u.buf, u.currentSize)) { fail(String("That is not an update file. Pick ") + prog + ".ino.bin."); return; }
-    first = false; chk->feed(u.buf, u.currentSize);
+    first = false; chk->feed(u.buf, u.currentSize); sum.feed(u.buf, u.currentSize);
     if (Update.write(u.buf, u.currentSize) != u.currentSize) { fail(Update.errorString()); return; }
     if (onUpdate) onUpdate(u.totalSize / 1024);
   } else if (u.status == UPLOAD_FILE_END && running) {
     if (first) fail("The file is empty.");
     else if (!chk->found) fail(String("That program is for the other ESP. Pick ") + prog + ".ino.bin.");
+    else if (!sum.good(http.header("X-Sign"))) fail("This ESP is locked: the update is not signed with its owner's key.");
     else if (Update.end(true)) { good = true; running = false; }                            // checks the whole image first
     else fail(Update.errorString());
   } else if (u.status == UPLOAD_FILE_ABORTED && running) fail("Cut off");
@@ -57,7 +59,7 @@ static void begin(const char* hostname, const char* name, const char* mark, void
   esp_task_wdt_config_t dog = {.timeout_ms = 20000, .idle_core_mask = 1, .trigger_panic = true}; esp_task_wdt_reconfigure(&dog); enableLoopWDT();      // loop() stands still for 20 s: start again, nobody can reach the reset button in there
   static FwCheck c(mark); chk = &c; host = hostname; prog = name; onUpdate = cb;
   Serial.printf("%s %s, built %s, in %s\n", mark, host, VERSION, slot());
-  static const char* keep[] = {"X-Rosetta"}; http.collectHeaders(keep, 1);
+  static const char* keep[] = {"X-Rosetta", "X-Sign"}; http.collectHeaders(keep, 2); lock::load();
   auto page = [] { String p = FPSTR(FORM); p.replace("__PROG__", prog); p.replace("__VER__", VERSION); p.replace("__SLOT__", slot()); http.send(200, "text/html", p); };
   http.on("/", HTTP_GET, page); http.on("/update", HTTP_GET, page);
   http.on("/update", HTTP_POST, [] {
@@ -65,6 +67,8 @@ static void begin(const char* hostname, const char* name, const char* mark, void
     else http.send(400, "text/plain", "Not installed: " + (error.length() ? error : String("no file")));
     good = false;
   }, chunk);
+  http.on("/lock", HTTP_GET, [] { http.send(200, "text/plain", lock::on() ? "locked " + lock::key : String("open")); });
+  http.on("/lock", HTTP_POST, [] { bool ok = http.header("X-Rosetta") == "1" && lock::set(http.arg("key"), http.header("X-Sign"), !http.hasArg("try")); http.send(ok ? 200 : 400, "text/plain", ok ? http.hasArg("try") ? "That key works. Nothing was locked." : "Locked." : lock::on() ? "It is locked already. Only USB can take the key out." : "The key and its signature do not fit."); });
   WiFi.persistent(false); load(); if (!ssid.length()) { Serial.println("home: no Wi-Fi saved, radio off"); return; }
   WiFi.setHostname(host); WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(false); connect();
 }
@@ -72,6 +76,7 @@ static void line(String l) {                               // "home<TAB>name<TAB
   l.trim(); int a = l.indexOf('\t'), b = a < 0 ? -1 : l.indexOf('\t', a + 1);
   Preferences p; p.begin("home", false);
   if (l == "home\tclear") { p.clear(); Serial.println("home: forgotten, restarting"); }
+  else if (l == "home\tunlock") { p.remove("k"); Serial.println("lock: open, restarting"); }
   else if (l.startsWith("home\t") && b > a + 1) { p.putString("s", l.substring(a + 1, b)); p.putString("p", l.substring(b + 1)); Serial.println("home: saved, restarting"); }
   else { p.end(); Serial.println("home: not understood"); return; }
   p.end(); restartAt = millis() + 300;

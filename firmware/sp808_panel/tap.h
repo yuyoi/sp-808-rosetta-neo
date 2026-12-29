@@ -6,6 +6,7 @@
 #include <hal/dedic_gpio_cpu_ll.h>
 #include "config.h"
 #include "receipt.h"
+#include "rawgate.h"
 namespace tap {
 constexpr uint32_t RING = 4096;
 static uint32_t ring[RING];
@@ -31,7 +32,9 @@ static uint32_t spread[256], DATA = 0, Q = 0;        // a byte as GPIO bits; all
 static volatile bool flush = false;                  // forget what is waiting
 static bool reserved = false;                        // an OS update is going in: nobody else may talk in between
 static bool put(uint8_t b) { uint32_t h = outHead; if (h - outTail >= OUTQ) return false; outq[h & (OUTQ - 1)] = b; __sync_synchronize(); outHead = h + 1; return true; }
-static bool send(uint8_t b) { return !reserved && put(b); }
+// Everybody else's MIDI. An update for the SP-808 (F0 7D 08 10 ..) is cut off here: those only come from osupdate.h, after /os looked at the signature
+static RawGate gate;
+static bool send(uint8_t b) { if (reserved) return false; int x = gate.look(b); if (x < 0) return true; if (!put(x)) return false; gate.sent(b); return true; }
 static uint32_t room() { return OUTQ - (outHead - outTail); }
 static void IRAM_ATTR answer(uint32_t q) {
   static DRAM_ATTR Receipt r; uint32_t n = outTail;

@@ -22,7 +22,8 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 | Pressing pads and buttons over Wi-Fi | **works on a real SP-808EX** |
 | Tracks A and B as two separate stereo recordings over Wi-Fi | **works on a real SP-808EX** (32 kHz, no packet lost in the test) |
 | Updating the ESPs over Wi-Fi | **works**, both boards |
-| **Updating the SP-808's own OS over Wi-Fi**, without moving the card. Only what changed is sent, YES is pressed on the unit | needs Rosetta v2.18 or newer, best v2.21. **Worked on a real SP-808EX** three times out of three (v2.17 to v2.21), two of them with the card in. In v2.21 the disk comes back by itself afterwards |
+| **Updating the SP-808's own OS over Wi-Fi**, without moving the card. Only what changed is sent, YES is pressed on the unit | needs Rosetta v2.18 or newer. **Worked on a real SP-808EX** four times out of four (v2.17 to v2.23), three of them with the card in. An update that starts from v2.21 or newer has its disk back right after the restart. **Save your song by hand first:** up to v2.22 an update does not save the song's changes |
+| Updates without YES: LAB > UPDATE on AUTO, 10 s countdown, NO stops it. The ESP can be locked to one PC, then it only takes signed updates | needs Rosetta v2.23. The lock **works on the real board**, the countdown is only tested in the emulator so far |
 | 3.0" colour screen | shows a stored SP-808 picture on the bench. Not run inside the SP-808 yet |
 | Track C | wired, no ESP code yet |
 | **Phone page:** pads, buttons, piano, live picture, several phones at once | **works on a real SP-808EX** |

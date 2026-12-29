@@ -75,7 +75,17 @@ A click-to-install **Rosetta ESP Flasher** is planned. Until then:
 
 After that, updates go over Wi-Fi: open `http://sp808-screen.local/update` (ESP 1) or `http://sp808.local/update` (ESP 2), or use `build.ps1 -Wifi sp808-screen.local`.
 A program for the other board is refused, and one that does not start is dropped again.
-**The update page has no password:** anyone on your Wi-Fi can use it.
+**The update page has no password:** anyone on your Wi-Fi can use it, until you lock the board to your PC:
+
+```
+pip install cryptography
+python pc/sign.py lock sp808-screen.local
+python pc/sign.py flash sp808-screen.local firmware/build/sp808_panel.ino.bin
+```
+
+- `lock` makes a key on your PC and gives its public half to the ESP. After that the ESP only takes updates signed with it, for itself and for the SP-808
+- `flash` is the way in for a new program then. The web page and `build.ps1 -Wifi` are refused
+- Keep a copy of `.rosetta/sp808_sign.pem` from your user folder, and don't give it to anybody. If it is lost, only USB opens the ESP again: send `home<TAB>unlock`, with the 5 V plug from the SP-808 **off**
 
 ## 5. Check the wires before the OS
 
@@ -84,7 +94,7 @@ CS4 and the picture stay quiet until the new OS file is in.
 
 ## 6. The OS file
 
-You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.21. After an update to v2.20 or older the SP-808 starts without its disk (seen after every update we did with a ZuluIDE): switch it off and on once. v2.21 finds the disk by itself, a few seconds after the home menu.
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.23. After an update to v2.20 or older the SP-808 starts without its disk (seen after every update we did with a ZuluIDE): switch it off and on once. v2.21 finds the disk by itself, a few seconds after the home menu.
 
 **ZuluIDE: install its newest firmware first.** With the one from August 2024 our SP-808EX stood still for 1 to 6 seconds now and then, and the ZuluIDE's log was full of "stuck at busy". With 2026.12.28 both were gone.
 
@@ -115,8 +125,15 @@ python pc/os_update.py sp808-screen.local update.wup
 
 - `wu_pack.py` is in `tools` of Rosetta Legacy. Both files have to be patched with `os_patch.py` first
 - Home menu, nothing playing. The question comes up on the SP-808: press YES there. The samples in its memory are given up for the update
+- **Save your song by hand first.** If the version that runs now is v2.22 or older, the update does not save the song's changes
 - The SP-808 checks the whole new OS before it writes. A wrong or damaged file, NO, or a lost connection changes nothing
 - **Leave the power on from YES until the home menu is back.** A power cut during the writing is the same risk as with the card. The way back is the rescue copy, or Roland's update over MIDI
+
+**Without YES (Rosetta v2.23 on).** LAB > UPDATE > OVER WI-FI on AUTO: the question counts down from 10 and goes on by itself, NO stops it. It saves the song first, and stops if that fails. With a protected song or no disk it asks as before.
+
+- The row is back on ASK at every power-on. `os_patch.py --auto` makes a file that starts with AUTO
+- **Lock the ESP first (step 4).** Without the lock anyone on your Wi-Fi could then put a new OS on your SP-808. A MIDI cable goes past the ESP and its lock
+- The countdown is only tested in the emulator so far
 
 ## 7. Use it
 
