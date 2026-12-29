@@ -56,14 +56,14 @@ static void refresh() {
   for (int i = 0; i < nb; i++) if (shown[i] != lit(i)) paint(i, lit(i));
 }
 static int find(int x, int y) { for (int i = 0; i < nb; i++) if (x >= btn[i].x - 2 && x < btn[i].x + btn[i].w + 2 && y >= btn[i].y - 2 && y < btn[i].y + btn[i].h + 2) return i; return -1; }
-static int zone = -1;                                 // LIVE: the edges of the picture are the arrow keys. Never ENTER: that could answer a question nobody read
+static int zone = -1;                                 // LIVE: the edges of the picture are the arrow keys. Never ENTER: that could answer a question nobody read. Not on the LOOP page: DOWN clears all layers there, LEFT takes one away
 static void pressPad(uint8_t c, uint32_t now) {
   uint16_t m = 1u << (c & 15); if (!holdOn) { keys.press(Keys::TOUCH, c, false, now); return; }
   if (latched & m) { latched &= ~m; keys.release(Keys::TOUCH, c); } else { latched |= m; keys.press(Keys::TOUCH, c, false, now); }
 }
 static void down(int x, int y, uint32_t now) {
   hit = find(x, y);
-  if (hit < 0) { if (page == LIVE && y >= DY && y < DOTS) { zone = x < 90 ? 0x72 : x > 310 ? 0x73 : y < DY + 64 ? 0x70 : 0x71; keys.press(Keys::TOUCH, zone, false, now); } return; }
+  if (hit < 0) { if (page == LIVE && y >= DY && y < DOTS && !walk.isLoop) { zone = x < 90 ? 0x72 : x > 310 ? 0x73 : y < DY + 64 ? 0x70 : 0x71; keys.press(Keys::TOUCH, zone, false, now); } return; }
   const Btn& b = btn[hit]; if (b.kind == PAD) pressPad(b.code, now); else if (b.kind == KEY) { keys.press(Keys::TOUCH, b.code, shiftOn, now); shiftOn = false; }
 }
 static void lift(int i) { if (i >= 0 && (btn[i].kind == KEY || (btn[i].kind == PAD && !holdOn))) keys.release(Keys::TOUCH, btn[i].code); }

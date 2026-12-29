@@ -1,9 +1,9 @@
-// The ROSETTA page and the phone's shortcuts, in sheets of nine. key: a button that goes there from anywhere, tile: a place in the home menu (home.h), tab: a line of
+// The ROSETTA page and the phone's shortcuts, in sheets of nine. key: a button that goes there from anywhere (tile = -2: from the home menu), tile: a place in the home menu (home.h), tab: a line of
 // the menu that ENTER opens on that page. walk.h finds the way.
 #pragma once
 #include <stdint.h>
 struct Shortcut { uint8_t sheet; const char* name; const char* what; uint8_t key; bool shift; int8_t tile, tab; };
-static const char* const SHEETS[] = {"PAGES", "SYNTH", "EFFECTS", "MIXER"}; constexpr int NSHEET = 4;
+static const char* const SHEETS[] = {"PAGES", "SYNTH", "EFFECTS", "MIXER", "ROLAND"}; constexpr int NSHEET = 5;
 static const Shortcut SHORTCUTS[] = {
   {0, "HOME", "The home menu. A playing loop plays on", 0, false, -1, -1},
   {0, "MPC", "Pads and sampling", 0, false, 0, -1},
@@ -34,5 +34,14 @@ static const Shortcut SHORTCUTS[] = {
   {3, "FX SENDS", "How much goes to the effects", 0, false, 5, 3},
   {3, "AUX SENDS", "How much goes to AUX", 0, false, 5, 4},
   {3, "LAB", "Tests, light show, disk", 0, false, 6, -1},
+  {4, "SAVE SONG", "Roland's save menu. Nothing is safe before it", 0xB1, true, -2, -1},
+  {4, "PLAY LIST", "The song's phrases", 0x92, false, -2, -1},
+  {4, "SAMPLE SET", "Loop mode, loop point, pad play", 0x90, false, -2, -1},
+  {4, "STRETCH", "Time stretch", 0x90, true, -2, -1},
+  {4, "PITCH", "Change the pitch of a sample", 0x91, true, -2, -1},
+  {4, "FX INFO", "The loaded effect", 0xC0, false, -2, -1},
+  {4, "MIXER", "Master, effects and AUX", 0xF3, true, -2, -1},
+  {4, "D BEAM", "D Beam setup", 0xD0, true, -2, -1},
+  {4, "STATUS", "Song and disk information", 0xF2, true, -2, -1},
 };
 constexpr int NSHORT = sizeof SHORTCUTS / sizeof *SHORTCUTS;

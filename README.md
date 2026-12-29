@@ -25,7 +25,7 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 | 3.0" colour screen | shows a stored SP-808 picture on the bench. Not run inside the SP-808 yet |
 | Track C | wired, no ESP code yet |
 | **Phone page:** pads, buttons, piano, live picture, several phones at once | **works on a real SP-808EX** |
-| **29 shortcuts:** one tap to any Rosetta page | **works on a real SP-808EX**, all 29 checked |
+| **38 shortcuts:** one tap to any Rosetta page, and to Roland's own pages (save, play list, time stretch, pitch, FX info, mixer) | **works on a real SP-808EX**, all 38 checked |
 | Touch pages: LIVE, PADS, KEYS, TRACKS, ROSETTA, 8 colour themes | run on the real unit, tapped over Wi-Fi. **Not tried on the real touch film yet** |
 | Samples and songs over Wi-Fi | plan |
 | **Rosetta ESP Flasher:** plug in the board, pick it, click install | plan |
@@ -35,7 +35,7 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 - **ESP 1, screen.** A small addition to the Rosetta OS sends every byte meant for the old LCD to the option slot too. ESP 1 reads it there and draws it in colour.
   It can also answer: MIDI bytes go back the same way, so a phone or PC can press pads and buttons.
 - **ESP 2, audio.** The option slot carries the digital audio for Roland's output board (SP808-OP1). ESP 2 reads it and sends it to the PC.
-- The shortcuts watch the picture that comes back: a press the SP-808 missed is pressed again, and a loop that plays goes on playing.
+- The shortcuts watch the picture that comes back: a press the SP-808 missed is pressed again, and a loop that plays goes on playing. Buttons that record on the MPC page are never pressed twice.
 - The old LCD stays plugged in. The SP-808 does not start without it.
 
 **Not for a unit with Roland's SP808-OP1 (SCSI) board.** Neo uses the same slot and the same address.

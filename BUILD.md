@@ -117,7 +117,7 @@ If an update ever goes wrong, power on with the **EFFECTS button above fader B**
 
 They need your own Roland boot ROM and a memory copy of a running unit, which are not in here.
 `os/test_os_patch.py` (picture and MIDI), `os/test_update.py` (the OS updates itself), `os/test_rescue.py` (the rescue copy).
-**Run all three on every new OS file before it goes on a card.** `test/*.cpp` run on any PC: `logic_test` (buttons, touch, shortcuts against a made-up SP-808 that misses presses), `receipt_test` (the way back on a noisy bus), `panel_test` (the drawing).
+**Run all three on every new OS file before it goes on a card.** `test/*.cpp` run on any PC: `logic_test` (buttons, touch, shortcuts against a made-up SP-808 that misses presses), `receipt_test` (the way back on a noisy bus), `panel_test` (the drawing; it wants a picture: `python -c "import urllib.request as u; open('pic.bin','wb').write(bytes.fromhex(u.urlopen('http://sp808-screen.local/frame').read().decode()))"`, then `panel_test pic.bin out.ppm`).
 
 ## Planned: Pico 2 version
 
