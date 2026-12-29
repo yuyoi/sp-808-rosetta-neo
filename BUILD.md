@@ -1,0 +1,119 @@
+# Building SP-808 Rosetta Neo
+
+This describes the one board that exists. Measure before you trust it on your own unit.
+
+## Read first
+
+- **Never plug in USB while the SP-808's 5 V feeds the board.** The ESP boards pass USB power straight into the Roland. One of the two, never both.
+- With both ESPs joined by the 5 V rail: only **one** USB cable at a time.
+- **Not for a unit with Roland's SP808-OP1 (SCSI) board.**
+- The 50-pin bus is 5 V. **No line goes to an ESP without its divider.**
+- Keep a copy of your card before you change the OS.
+
+## Parts
+
+- 2 x ESP32-S3 board, 16 MB flash and 8 MB PSRAM (N16R8), 2 x 22 pins
+- 3.0" 400 x 240 parallel touch screen, OPEN-SMART, chip **R61509V**, 3.3 V, 16 pins
+- Perfboard 10 x 15 cm
+- 17 x 1k and 17 x 2.2k resistors
+- 2 x 25 pin header and a 50-way ribbon cable for the option slot (CN6)
+- 4 x 22-pin and 1 x 16-pin sockets or headers, thin ribbon wire, a 5 V plug
+
+## 1. The 17 dividers
+
+Each line: **1k** from the SP-808 to the ESP pin, **2.2k** from the ESP pin to GND. 5 V becomes 3.4 V.
+
+| CN6 pin | Signal | ESP pin |
+|---|---|---|
+| 21, 23, 25, 27 | D8, D10, D12, D14 | ESP 1 GPIO 4, 5, 6, 7 |
+| 22, 24, 26, 28 | D9, D11, D13, D15 | ESP 1 GPIO 16, 17, 18, 8 |
+| 29 | A0 | ESP 1 GPIO 15 |
+| 34 | CS4 | ESP 1 GPIO 3 |
+| 36 | RD | ESP 1 GPIO 2 |
+| 38 | HWR | ESP 1 GPIO 14 |
+| 39 | ELRCK, sample clock | ESP 2 GPIO 15 |
+| 41 | EBCK, bit clock | ESP 2 GPIO 6 |
+| 45 | EDA0, track pair | ESP 2 GPIO 5 |
+| 46 | EDA1, track pair | ESP 2 GPIO 7 |
+| 47 | EDA2, third pair, not read yet | ESP 2 GPIO 4 |
+| 37, 44 | GND | GND on both |
+
+Drawings, made for the first board (the notes on them are to its builder):
+
+1. [Dividers, parts side](wiring/wiring_10_dividers_parts_side.png)
+2. [50-pin header to the dividers](wiring/wiring_9_50pin_to_esp1.png)
+3. [Which way the header goes](wiring/wiring_14_header_direction.png). Find pin 1 with a meter.
+4. [Wires to ESP 1](wiring/wiring_12_to_esp1.png)
+5. [Wires to ESP 2, 5 V rail and plug](wiring/wiring_16_whole_strip.png)
+
+`python wiring/wiring.py` draws them again and checks them against the pins in the firmware.
+
+## 2. The screen
+
+| screen | GND | 3V3 | CS | RS | WR | RD | RST | LED | DB0 | DB1 | DB2 | DB3 | DB4 | DB5 | DB6 | DB7 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ESP 1 GPIO | GND | 3V3 | 9 | 10 | 11 | 12 | 13 | **GND** | 38 | 39 | 40 | 41 | 42 | 48 | 47 | 1 |
+
+- LED to GND = light on. The screen takes **3.3 V only**.
+- Drawings: [the wires](wiring/wiring_2_screen.png), [on the board](wiring/wiring_6_screen_only.png).
+- White screen: the cable is driven too hard or too fast. The firmware already uses the weakest drive and a slower pace.
+
+## 3. Power
+
+The option slot has no supply pin for this. The 5 V comes from inside the SP-808 through a plug: + to the 5 V rail, - to GND.
+**Measure the plug first.** The same connectors also carry +15 V and -15 V.
+
+## 4. Programs on the ESPs
+
+A click-to-install **Rosetta ESP Flasher** is planned. Until then:
+
+1. Install [Arduino CLI](https://arduino.github.io/arduino-cli/) and the `esp32:esp32` core (built with 3.3.11).
+2. **SP-808 off, its 5 V plug out.** Plug one ESP into USB.
+3. ESP 1: `firmware\sp808_panel\build.ps1 -Port COM7`. ESP 2: `firmware\audio_tap\build.ps1 -Port COM8`. Use your own port numbers.
+4. The PC does not see the board? Hold BOOT, tap RST, let go of BOOT.
+5. Wi-Fi: `python pc\wifi_login.py COM7`. It asks for the name and password, and they are kept only in the ESP. 2.4 GHz only.
+
+After that, updates go over Wi-Fi: open `http://sp808-screen.local` (ESP 1) or `http://sp808.local` (ESP 2), or use `build.ps1 -Wifi sp808-screen.local`.
+A program for the other board is refused, and one that does not start is dropped again.
+**The update page has no password:** anyone on your Wi-Fi can use it.
+
+## 5. Check the wires before the OS
+
+SP-808 on, ESPs powered from its 5 V, USB out. Open `http://sp808-screen.local/status`. Every line has to show movement.
+CS4 and the picture stay quiet until the new OS file is in.
+
+## 6. The OS file
+
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested with v2.11.
+
+```
+python -I os/os_patch.py SP808.PRG out/SP808.PRG
+```
+
+- Put the new file on the disk and hold **HOLD** at power-on to install it.
+- It also switches on the separate outputs for tracks A to C.
+
+**Do this first: a rescue copy.** With a full copy of your card as a file:
+
+```
+python -I os/rescue_card.py card.img SP808.PRG card_new.img
+```
+
+It puts the OS you name in the place where the SP-808's boot ROM looks for a rescue copy, and also as `SP808.PRG` on the disk. Your songs are kept. Write `card_new.img` back to the card.
+If an update ever goes wrong, power on with the **EFFECTS button above fader B** held. This saved the first unit.
+
+## 7. Use it
+
+- Live picture and pads: `http://sp808-screen.local/live`
+- Press a button from the PC: `python pc/sp808_wifi_midi.py sp808-screen.local PAD1`
+- Record tracks A and B: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav` and `take1_B.wav`
+
+## Tests
+
+They need your own Roland boot ROM and a memory copy of a running unit, which are not in here.
+`os/test_os_patch.py` (picture and MIDI), `os/test_update.py` (the OS updates itself), `os/test_rescue.py` (the rescue copy).
+**Run all three on every new OS file before it goes on a card.** `test/*.cpp` run on any PC.
+
+## Planned: Pico 2 version
+
+A Pico 2 (RP2350) can take the 5 V lines directly while it is powered, so the 17 dividers would go. An ESP32-S3 stays for screen and Wi-Fi. Nothing is written or tested yet.

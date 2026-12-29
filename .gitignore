@@ -1,0 +1,23 @@
+# ESP builds
+build/
+build_*/
+*.elf
+*.map
+
+# never publish: logins, Roland data
+secrets.h
+*.bin
+*.BIN
+*.PRG
+*.prg
+*.img
+*.MID
+*.mid
+*.pkl
+out/
+work/
+
+__pycache__/
+*.exe
+*.ppm
+*.bak

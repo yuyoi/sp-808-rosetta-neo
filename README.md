@@ -1,0 +1,62 @@
+<p align="center"><img src="assets/screen_home.png" width="600" alt="The Rosetta home menu on the colour screen"></p>
+
+<p align="center"><a href="https://discord.gg/R3CQkFdRtf"><img src="https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white" alt="Join the Discord"></a></p>
+
+# SP-808 Rosetta Neo
+
+A colour touch screen, Wi-Fi and separate track outputs **inside** a Roland SP-808 / SP-808EX.
+Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
+
+**Idea and hardware design: yuyoi**, December 2026. *(Picture: drawn by the firmware's own code on a PC, not a photo.)*
+
+**Only want the new OS, with no soldering?** That is
+[SP-808 Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). It runs on a stock SP-808 with the stock screen. Neo is built on top of it.
+
+> **Early days.** One board exists, in one SP-808EX. The parts marked "works" below work on that one. If you build one now, you are a test pilot.
+
+## What works
+
+| Part | State |
+|---|---|
+| Live picture from the SP-808, seen in a web browser | **works on a real SP-808EX** |
+| Pressing pads over Wi-Fi | **works on a real SP-808EX** |
+| Tracks A and B as two separate stereo recordings over Wi-Fi | **works on a real SP-808EX** (32 kHz, no packet lost in the test) |
+| Updating the ESPs over Wi-Fi | **works** (screen board) |
+| 3.0" colour screen | shows a stored SP-808 picture on the bench. Not run inside the SP-808 yet |
+| Track C | wired, no ESP code yet |
+| Touch pages | being written |
+| Samples and songs over Wi-Fi | plan |
+| **Rosetta ESP Flasher:** plug in the board, pick it, click install | plan |
+
+## How it works
+
+- **ESP 1, screen.** A small addition to the Rosetta OS sends every byte meant for the old LCD to the option slot too. ESP 1 reads it there and draws it in colour.
+  It can also answer: MIDI bytes go back the same way, so a phone or PC can press pads and buttons.
+- **ESP 2, audio.** The option slot carries the digital audio for Roland's output board (SP808-OP1). ESP 2 reads it and sends it to the PC.
+- The old LCD stays plugged in. The SP-808 does not start without it.
+
+**Not for a unit with Roland's SP808-OP1 (SCSI) board.** Neo uses the same slot and the same address.
+
+## Build one
+
+Everything is in **[BUILD.md](BUILD.md)**: parts, wiring, ESP programs, the OS file and the way back.
+
+## Files
+
+| Folder | What |
+|---|---|
+| `firmware/sp808_panel` | ESP 1: screen, live picture, MIDI into the SP-808 |
+| `firmware/audio_tap` | ESP 2: audio over Wi-Fi or USB |
+| `firmware/sp808_audio` | ESP 2, first test: are the clocks there? |
+| `firmware/screen30_probe` | first test of the 3.0" screen and its wires |
+| `firmware/RosettaNet` | Wi-Fi and updates, shared by both |
+| `os` | adds the picture output to a Rosetta OS file, and puts a rescue copy on the card. With tests |
+| `pc` | record the tracks, send MIDI, give the ESP your Wi-Fi |
+| `wiring` | the drawings and the script that makes them |
+| `test`, `tools` | PC tests, and the assembler / emulator / disk tools from Rosetta Legacy |
+
+No Roland files are in here. You need your own OS file.
+
+## Thanks
+
+The screen chip's start-up values come from [MCUFRIEND_kbv](https://github.com/prenticedavid/MCUFRIEND_kbv) by David Prentice.
