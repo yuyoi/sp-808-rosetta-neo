@@ -84,7 +84,7 @@ CS4 and the picture stay quiet until the new OS file is in.
 
 ## 6. The OS file
 
-You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.18. After the update the SP-808 may start without its disk (seen after all five card updates we did, up to v2.17): switch it off and on once.
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.21. After an update to v2.20 or older the SP-808 starts without its disk (seen after every update we did with a ZuluIDE): switch it off and on once. v2.21 finds the disk by itself, a few seconds after the home menu.
 
 **ZuluIDE: install its newest firmware first.** With the one from August 2024 our SP-808EX stood still for 1 to 6 seconds now and then, and the ZuluIDE's log was full of "stuck at busy". With 2026.12.28 both were gone.
 
