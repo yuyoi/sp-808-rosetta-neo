@@ -28,7 +28,7 @@ def play(frames=fs, flash=a, yes=True, ask=4000, lose=0.0, spoil=0.0, seed=1, cu
             elif phase == 'flash': phase, until = 'up', t + 10 ** 9; u.st = 0
         if cut and t > cut and phase != 'off': phase, until = 'off', 10 ** 9; u.st = 0
         # bytes into the unit
-        pend = min(pend + rate * PIC / 1000, 60)
+        pend = min(pend + rate * PIC / 1000, 60) if q else 0
         while q and pend >= 1 and phase != 'flash':
             x = q.pop(0); pend -= 1; w = u.st
             if deaf or busy or phase: continue
