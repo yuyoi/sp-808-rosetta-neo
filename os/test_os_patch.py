@@ -131,6 +131,11 @@ for GONE[0] in (0, 1):
             assert s[2:] == want7, (hex(win), GONE[0], s, want7)
         assert {s[0] & 7 for s in S} == set(range(8))
 print('window and drive registers: right with and without a drive; a window outside flash and RAM is ignored; other registers read: %s' % (sorted(set(map(hex, odd))) or 'none')); assert not odd; GONE[0] = 0
+keep = bytes(ram[0x3DFE0:0x3DFEC]); wu = bytes((3, 0, 0x12, 0x34, 0xA1, 0xA2, 0xA3, 0xA4, 0, 5, 6, 7)); ram[0x3DFE0:0x3DFEC] = wu      # an update without the card is running
+S = shots(); ks = [s[0] & 7 for s in S]; assert set(ks) == {0, 1, 2} and all(a == 0 or b == 0 for a, b in zip(ks, ks[1:])) and ks.count(1) >= 6
+for s in S: k = s[0] & 7; assert s[2:] == (list(wu[6 * k - 6:6 * k]) if k else [at(0x43F000 + i) for i in range(6)]) and (not k or s[1] == 0xE0), s
+assert {s[0] & 7 for s in shots(win=0x43C180)} == set(range(8)); ram[0x3DFE0:0x3DFEC] = keep
+print('status of an update without the card: right, every other snapshot; the memory window comes first')
 want = bytes(random.Random(5).randrange(256) for _ in range(600))
 for miss in (0, .05, .3):
     got = []; p = Esp(want, miss); o2, n2, *_ = run(True, frames=40, esp=p, midi=got)

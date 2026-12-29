@@ -46,8 +46,8 @@ class Unit(h8emu.Emu):
 
 u = Unit(); u.er[7] = 0x43F800; u.exr = 0; n = irq = 0
 wr = lambda a, v: [u.w(a + i, v >> 24 - 8 * i & 255) for i in range(4)]
-has = run[0xBF800:0xBF808] == b'COLOUR 1'; wr(0x400100, 0x5A1BF82E if has else 0x5A009C58); wr(0x401EAE, 0x9CC4); u.w(0x401EB6, 0xFE); wr(0x401EB8, 0x40187A)
-u.pc = 0x1486C2
+has = run[0xBF800:0xBF807] == b'COLOUR '; i = run.find(b'\x7A\x00\x5A', 0xBF800); wr(0x400100, int.from_bytes(run[i + 2:i + 6], 'big') if has else 0x5A009C58)      # as `start` left it: our interrupt runs until the update takes it away; wr(0x401EAE, 0x9CC4); u.w(0x401EB6, 0xFE); wr(0x401EB8, 0x40187A)
+u.pc = int(sys.argv[5], 16) if len(sys.argv) > 5 else 0x1486C2                   # another place that starts the flash write
 try:
     while True:
         if u.pc == 0x8DF6: print('restart reached: flash = new file:', bytes(u.fl[:len(new)]) == new, '| LCD interrupts during it:', irq); break

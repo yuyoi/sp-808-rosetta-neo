@@ -11,6 +11,7 @@
 #include "page.h"
 #include "mixer.h"
 #include "status.h"
+#include "osupdate.h"
 #include <meters.h>
 #include <phones.h>
 #include <Preferences.h>
@@ -40,6 +41,7 @@ static void letters() { cv.setTextSize(1); cv.setFont(&fonts::Font2); cv.setText
 static void redraw() { pic.use(THEMES[theme]); ui::dirty = true; }
 // the last 256 snapshots of the SP-808's main program, for /diag
 static struct Snap { uint32_t t; uint8_t b[8]; } snaps[256]; static volatile uint32_t snapped = 0;
+static OsUpdate osu;                                 // a new OS for the SP-808 itself, over Wi-Fi
 static void feeder(void*) {                          // core 0, above loop()
   bool data, gap; uint8_t d;
   for (;;) {
@@ -148,7 +150,7 @@ static void webPages() {
   });
   // MIDI into the SP-808, as if it came in at its MIDI plug: POST /midi?hex=9F1020 (a web page elsewhere can not send the header)
   rnet::http.on("/midi", HTTP_POST, [] {
-    String h = rnet::http.arg("hex"); int n = h.length() / 2; bool ok = sp == 1 && rnet::http.header("X-Rosetta") == "1" && n && !(h.length() & 1) && (int)tap::room() >= n;
+    String h = rnet::http.arg("hex"); int n = h.length() / 2; bool ok = sp == 1 && !tap::reserved && rnet::http.header("X-Rosetta") == "1" && n && !(h.length() & 1) && (int)tap::room() >= n;
     for (unsigned i = 0; ok && i < h.length(); i++) ok = isxdigit((unsigned char)h[i]);
     for (int i = 0; ok && i < n; i++) tap::send(strtol(h.substring(i * 2, i * 2 + 2).c_str(), nullptr, 16));
     rnet::http.send(ok ? 200 : 400, "text/plain", ok ? "ok" : "not sent");
@@ -170,6 +172,27 @@ static void webPages() {
     uint32_t end = snapped, n = strtoul(rnet::http.arg("from").c_str(), nullptr, 10); if (n > end || end - n > 250) n = end > 250 ? end - 250 : 0; String t; t.reserve((end - n) * 34 + 8);
     for (; n < end; n++) { const Snap& s = snaps[n & 255]; char h[48]; snprintf(h, sizeof h, "%u %u %02X%02X%02X%02X%02X%02X%02X%02X\n", (unsigned)n, (unsigned)s.t, s.b[0], s.b[1], s.b[2], s.b[3], s.b[4], s.b[5], s.b[6], s.b[7]); t += h; }
     rnet::http.send(200, "text/plain", t);
+  });
+  // /os: a .wup file (tools/wu_pack.py) for the SP-808 itself. GET = how far it is, POST with the file = start, POST /os/stop = stop. YES is pressed on the unit
+  static uint8_t* wup = nullptr; static size_t have = 0; static bool fits = false; constexpr size_t MOST = 64 * 1024;
+  rnet::http.on("/os", HTTP_GET, [] {
+    char h[200]; snprintf(h, sizeof h, "%s\nstep %d why %d block %d of %d again %d unit %02X/%02X next %u base %08X made %u\n", osu.text(), osu.step, osu.why, osu.step >= OsUpdate::SEND ? min(osu.at, osu.blocks()) : 0, max(osu.blocks(), 0), osu.resent, osu.st, osu.err, osu.want, osu.whole ? (unsigned)osu.crc : 0u, (unsigned)osu.made);
+    rnet::http.send(200, "text/plain", h);
+  });
+  rnet::http.on("/os", HTTP_POST, [] {
+    bool ok = fits && have && sp == 1 && !osu.busy() && osu.open(wup, have); fits = false; if (ok) { ui::keys.all(); osu.start(millis()); tap::reserved = true; }
+    rnet::http.send(ok ? 200 : 400, "text/plain", ok ? "Sending. Press YES on the SP-808." : "Not started: no update file, or the SP-808 is off.");
+  }, [] {
+    HTTPUpload& u = rnet::http.upload();
+    if (u.status == UPLOAD_FILE_START) { fits = !osu.busy() && rnet::http.header("X-Rosetta") == "1"; if (fits) { have = 0; free(wup); wup = nullptr; } }
+    else if (u.status == UPLOAD_FILE_WRITE && fits) {
+      if (have + u.currentSize > MOST) { fits = false; return; }
+      if (have % 8192 + u.currentSize > 8192 || !wup) { uint8_t* p = (uint8_t*)realloc(wup, (have + u.currentSize + 8191) / 8192 * 8192); if (!p) { fits = false; return; } wup = p; }
+      memcpy(wup + have, u.buf, u.currentSize); have += u.currentSize;
+    } else if (u.status == UPLOAD_FILE_ABORTED) fits = false;
+  });
+  rnet::http.on("/os/stop", HTTP_POST, [] {
+    bool ok = rnet::http.header("X-Rosetta") == "1" && osu.busy() && osu.step < OsUpdate::WRITE; if (ok) { osu.fail(OsUpdate::W_USER); tap::flush = true; } rnet::http.send(ok ? 200 : 400, "text/plain", ok ? "Stopped." : "Nothing to stop.");
   });
   rnet::http.on("/frame", HTTP_GET, [] {
     String t; t.reserve(1700); char h[4];
@@ -260,6 +283,9 @@ void loop() {
       if (is != was) { was = is; if (!is) { ws.tell("live 0"); ui::live = nullptr; } ui::dirty = true; }
       if (is) { ui::live = &st; for (int i = 0; i < 4; i++) { mixer.real(i, 0, st.v[S_LEVEL + i], now); mixer.real(i, 1, st.v[S_PAN + i], now); mixer.real(i, 2, st.v[S_FX + i], now); mixer.real(i, 3, st.v[S_AUX + i], now); } mixer.real(4, 0, st.v[S_MAIN], now); mixer.real(4, 1, st.v[S_BALANCE], now); }
       if (news) sendLive(-1); } }
+  { static uint32_t seen = 0; uint32_t e = snapped; if (e - seen > 200) seen = e - 200; for (; seen != e; seen++) osu.heard(snaps[seen & 255].b, snaps[seen & 255].t);
+    static uint8_t told = 0; const uint8_t* p; size_t len; if (sp == 1 && osu.next(now, tap::outHead == tap::outTail, p, len)) for (size_t i = 0; i < len; i++) tap::put(p[i]);
+    if (!osu.busy()) tap::reserved = false; if (told != osu.step) { told = osu.step; ws.tell(String("os ") + osu.text()); } }
   { uint8_t b[3]; if (mixer.next(now, sp == 1 && tap::outHead == tap::outTail, b)) for (uint8_t x : b) tap::send(x); } if (rnet::up && !wsUp) { wsUp = true; ws.start(); }
   if (wsUp) { Clock t(1); ws.loop(); int c = ws.late(); if (c >= 0) sendFrame(c); }
   uint32_t heard = lastByte; now = millis(); bool on = fed || (heard && (int32_t)(now - heard) < 2000);      // the SP-808 went quiet = it is off

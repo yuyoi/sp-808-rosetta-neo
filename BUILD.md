@@ -84,7 +84,9 @@ CS4 and the picture stay quiet until the new OS file is in.
 
 ## 6. The OS file
 
-You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.15. After the update the SP-808 may start without its disk (seen after all four updates we did): switch it off and on once.
+You need a finished Rosetta file, see [Rosetta Legacy](https://github.com/yuyoi/Sp-808-rosetta-looper-OS-). Tested on a unit with v2.18. After the update the SP-808 may start without its disk (seen after all five card updates we did, up to v2.17): switch it off and on once.
+
+**ZuluIDE: install its newest firmware first.** With the one from August 2024 our SP-808EX stood still for 1 to 6 seconds now and then, and the ZuluIDE's log was full of "stuck at busy". With 2026.12.28 both were gone.
 
 ```
 python -I os/os_patch.py SP808.PRG out/SP808.PRG
@@ -102,6 +104,20 @@ python -I os/rescue_card.py card.img SP808.PRG card_new.img
 It puts the OS you name in the place where the SP-808's boot ROM looks for a rescue copy, and also as `SP808.PRG` on the disk. Your songs are kept. Write `card_new.img` back to the card.
 If an update ever goes wrong, power on with the **EFFECTS button above fader B** held. This saved the first unit.
 
+### Later updates: over Wi-Fi
+
+From Rosetta v2.18 on. The first time still goes over the card. Keep every patched file you install: the next update is made against it.
+
+```
+python wu_pack.py running.PRG new.PRG update.wup
+python pc/os_update.py sp808-screen.local update.wup
+```
+
+- `wu_pack.py` is in `tools` of Rosetta Legacy. Both files have to be patched with `os_patch.py` first
+- Home menu, nothing playing. The question comes up on the SP-808: press YES there. The samples in its memory are given up for the update
+- The SP-808 checks the whole new OS before it writes. A wrong or damaged file, NO, or a lost connection changes nothing
+- **Leave the power on from YES until the home menu is back.** A power cut during the writing is the same risk as with the card. The way back is the rescue copy, or Roland's update over MIDI
+
 ## 7. Use it
 
 - **Phone, tablet or PC: `http://sp808-screen.local`**. Pads, all buttons, a piano, the shortcuts, and the touch screen itself. Up to five at once
@@ -111,7 +127,7 @@ If an update ever goes wrong, power on with the **EFFECTS button above fader B**
 - Touch screen: tap it once, then the middle of the four crosses. After that it knows where your finger is
 - On LIVE the edges of the picture are the arrow keys
 - **The page has no password:** anyone on your Wi-Fi can press the buttons
-- The shortcuts know the home menu of Rosetta v2.11 to v2.15. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
+- The shortcuts know the home menu of Rosetta v2.11 to v2.18. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
 - Press a button from the PC: `python pc/sp808_wifi_midi.py sp808-screen.local PAD1`
 - Record tracks A and B: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav` and `take1_B.wav`
 

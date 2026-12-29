@@ -29,7 +29,9 @@ constexpr uint32_t OUTQ = 512;
 static volatile uint8_t outq[OUTQ]; static volatile uint32_t outHead = 0, outTail = 0, asked = 0, answered = 0, taken = 0;
 static uint32_t spread[256], DATA = 0, Q = 0;        // a byte as GPIO bits; all eight lines; the lines of C0
 static volatile bool flush = false;                  // forget what is waiting
-static bool send(uint8_t b) { uint32_t h = outHead; if (h - outTail >= OUTQ) return false; outq[h & (OUTQ - 1)] = b; __sync_synchronize(); outHead = h + 1; return true; }
+static bool reserved = false;                        // an OS update is going in: nobody else may talk in between
+static bool put(uint8_t b) { uint32_t h = outHead; if (h - outTail >= OUTQ) return false; outq[h & (OUTQ - 1)] = b; __sync_synchronize(); outHead = h + 1; return true; }
+static bool send(uint8_t b) { return !reserved && put(b); }
 static uint32_t room() { return OUTQ - (outHead - outTail); }
 static void IRAM_ATTR answer(uint32_t q) {
   static DRAM_ATTR Receipt r; uint32_t n = outTail;

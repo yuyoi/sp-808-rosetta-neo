@@ -25,6 +25,7 @@ TURN = 0x400006                                                                 
 SNAP = 0x43DFF0                                                                   # 9 bytes of Rosetta's spare RAM: `snap`
 DISK = [0x40F446, 0x40F447, 0x401000, 0x401001, 0x40101E, 0x40101F]               # volume (word, 0 = none), running disk command, drive there, last error (word)
 WIN = SNAP + 10                                                                   # long: `snap` shows 36 bytes from here instead of the stack, 0 = off. Set it with four of Rosetta's POKEs
+WU = 0x43DFE0                                                                     # OS update without the card (tools/wu_pack.py): 12 status bytes of its receiver. Byte 0 = 0: nothing going on
 DRIVE, REGS = 0x401001, [0x60001C, 0x600004, 0x600006, 0x600008, 0x60000A]        # the drive's own registers, only read while the OS has no drive. Never 0x60000E: reading it takes an interrupt away
 STATE, SRC, ROW = 0x401EAE, 0x401EAA, 0x401EB6                                   # boot ROM: next step, next byte's address, row command
 
@@ -40,7 +41,7 @@ for _i, _r in enumerate((5, 6, 0xC)): STATUS[STATUS.index(('lamp%X_h' % _r, LAMP
 
 def code(mutes=True):                                                             # mutes: the looper of v2.12. Before, that byte means nothing: FFh is sent
     a = Asm(AT)
-    a.raw(b'COLOUR 5')                                                           # tag, 8 bytes
+    a.raw(b'COLOUR 6')                                                           # tag, 8 bytes
     a.label('start'); a.push_l(0); a.raw(b'\x7A\x00\x5A'); a.raw(ISR.to_bytes(3, 'big'))    # mov.l #(jmp isr),er0
     a.mov_l_to_abs(0, VEC)                                                       # one instruction: no interrupt can see half of it
     a.raw(b'\x1A\x80'); a.mov_l_to_abs(0, WIN)                                   # sub.l er0,er0
@@ -100,11 +101,14 @@ def code(mutes=True):                                                           
     a.pop_l(2); a.pop_l(1); a.pop_l(0); a.rts()
     # ---- where was the main program just now? Every second picture, so also while it stands still. Byte 0: bits 0-2 = k, 3 = (421D8Ah) is 1, 4 = (410360h) is 1, 5-7 = (411B65h);
     # byte 1 = the 1 ms tick; bytes 2-7 = its stack from k x 6 on, but with k = 7 the state of the disk (DISK). Every other time k = 0: there lies what the interrupt saved, with the PC.
+    # While an update without the card runs (WU not 0, WIN 0) every other one is its status: k = 1 or 2, byte 1 = E0h, then 6 of the 12 bytes.
     # With WIN set k = 1-6 is memory: 6 bytes from WIN + 6 x (k - 1), and byte 1 the low byte of WIN. Without a drive k = 6 is always REGS, then D7h
     a.label('snap'); a.push_l(0); a.push_l(1); a.push_l(2)
     a.mov_b_from_abs(SNAP + 8, 'r0l'); a.inc_b('r0l'); a.and_b_imm(15, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 8)
     a.mov_b_rr('r0l', 'r1l'); a.shlr_b('r1l'); a.btst_imm(0, 'r0l'); a.bne('n_odd'); a.mov_b_imm(0, 'r1l')
-    a.label('n_odd'); a.mov_b_from_abs(0x411B65, 'r0h')
+    a.label('n_odd'); a.btst_imm(0, 'r0l'); a.beq('n_all'); a.mov_b_from_abs(WU, 'r2l'); a.beq('n_all'); a.mov_b_from_abs(WIN + 1, 'r2l'); a.bne('n_all')
+    a.mov_b_imm(1, 'r1l'); a.cmp_b_imm(15, 'r0l'); a.bne('n_all'); a.mov_b_imm(2, 'r1l')                                                      # an update runs: its status, k = 1 seven times, k = 2 once
+    a.label('n_all'); a.mov_b_from_abs(0x411B65, 'r0h')
     for at in (0x410361, 0x421D8B): a.shll_b('r0h'); a.mov_b_from_abs(at, 'r2l'); a.and_b_imm(1, 'r2l'); a.or_b_rr('r2l', 'r0h')
     for _ in range(3): a.shll_b('r0h')
     a.or_b_rr('r1l', 'r0h'); a.mov_b_to_abs('r0h', SNAP); a.mov_b_from_abs(0x401861, 'r0h'); a.mov_b_to_abs('r0h', SNAP + 1)
@@ -114,9 +118,11 @@ def code(mutes=True):                                                           
     a.cmp_b_imm(0, 'r1l'); a.beq16('n_pc'); a.cmp_b_imm(6, 'r1l'); a.bne('n_win'); a.mov_b_from_abs(DRIVE, 'r0l'); a.bne('n_win')
     for i, at in enumerate(REGS): a.mov_b_from_abs(at, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 2 + i)
     a.mov_b_imm(0xD7, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 7); a.bra16('n_end')
-    a.label('n_win'); a.mov_b_from_abs(WIN + 1, 'r0l'); a.cmp_b_imm(0x10, 'r0l'); a.bcs('n_pc'); a.cmp_b_imm(0x5F, 'r0l'); a.bcc('n_pc')      # flash and RAM only, never a chip
+    a.label('n_win'); a.mov_b_from_abs(WIN + 1, 'r0l'); a.bne('n_own'); a.mov_b_from_abs(WU, 'r0l'); a.beq16('n_pc')
+    a.mov_b_imm(WU & 255, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 1); a.mov_l_imm(WU, 0); a.bra('n_six')
+    a.label('n_own'); a.cmp_b_imm(0x10, 'r0l'); a.bcs('n_pc'); a.cmp_b_imm(0x5F, 'r0l'); a.bcc('n_pc')      # flash and RAM only, never a chip
     a.mov_b_from_abs(WIN + 3, 'r0l'); a.mov_b_to_abs('r0l', SNAP + 1); a.mov_l_from_abs(WIN, 0)
-    a.add_b_imm(0xFF, 'r1l'); a.mov_b_imm(6, 'r2l'); a.mulxu_b('r2l', 1); a.extu_l(1); a.add_l_rr(0, 1); a.mov_l_imm(SNAP + 2, 2); a.bra('n_copy')
+    a.label('n_six'); a.add_b_imm(0xFF, 'r1l'); a.mov_b_imm(6, 'r2l'); a.mulxu_b('r2l', 1); a.extu_l(1); a.add_l_rr(0, 1); a.mov_l_imm(SNAP + 2, 2); a.bra('n_copy')
     a.label('n_pc')
     a.mov_b_imm(6, 'r2l'); a.mulxu_b('r2l', 1); a.extu_l(1); a.add_l_rr(7, 1); a.add_l_imm(12 + 4 + 12 + 4 + 8, 1); a.mov_l_imm(SNAP + 2, 2)      # pushed here, bsr snap, pushed in stat, bsr stat, pushed in isr
     a.label('n_copy')
@@ -145,7 +151,11 @@ def patch(img):
     if img[s:s + 4] != b'\x5E' + OLD.to_bytes(3, 'big'): sys.exit('not built on Roland 1.05: start-up code differs')
     if any(img[o:o + len(c)]): sys.exit('the space at %06X is taken' % AT)
     if img[UPDATE - BASE:UPDATE - BASE + 4] != b'\x5E' + FLASHER.to_bytes(3, 'big'): sys.exit('the update call differs')
-    img[UPDATE - BASE:UPDATE - BASE + 4] = b'\x5E' + UPD[-1].to_bytes(3, 'big')
+    for op in (b'\x5E', b'\x5A'):                                                  # every way into the flash routine goes over `upd`: Roland's own (jsr) and the update over Wi-Fi (jmp)
+        k = -1
+        while (k := img.find(op + FLASHER.to_bytes(3, 'big'), k + 1)) >= 0:
+            if not k & 1: img[k:k + 4] = op + UPD[-1].to_bytes(3, 'big')
+    if any(img[k:k + 3] == FLASHER.to_bytes(3, 'big') for k in range(SIZE)): sys.exit('another way into the flash routine: the LCD interrupt would run in a flash that is being erased')
     for at, old, new in OUTS:
         k = at - BASE
         if img[k:k + 2] != bytes.fromhex(old): sys.exit('the track outputs at %06X differ' % at)
