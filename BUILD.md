@@ -35,7 +35,7 @@ Each line: **1k** from the SP-808 to the ESP pin, **2.2k** from the ESP pin to G
 | 41 | EBCK, bit clock | ESP 2 GPIO 6 |
 | 45 | EDA0, track pair | ESP 2 GPIO 5 |
 | 46 | EDA1, track pair | ESP 2 GPIO 7 |
-| 47 | EDA2, third pair, not read yet | ESP 2 GPIO 4 |
+| 47 | EDA2, track C | ESP 2 GPIO 4 |
 | 37, 44 | GND | GND on both |
 
 Drawings, made for the first board (the notes on them are to its builder):
@@ -146,7 +146,7 @@ python pc/os_update.py sp808-screen.local update.wup
 - **The page has no password:** anyone on your Wi-Fi can press the buttons
 - The shortcuts know the home menu of Rosetta v2.11 to v2.18. Another version that draws it differently: `python pc/neo_learn.py sp808-screen.local`
 - Press a button from the PC: `python pc/sp808_wifi_midi.py sp808-screen.local PAD1`
-- Record tracks A and B: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav` and `take1_B.wav`
+- Record tracks A, B and C: `python pc/audio_rec.py take1 --wifi sp808.local --seconds 10` writes `take1_A.wav`, `take1_B.wav` and `take1_C.wav`, all the same length: put them at the same spot in your DAW
 
 ## Tests
 

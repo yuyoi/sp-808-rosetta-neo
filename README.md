@@ -20,7 +20,7 @@ Two ESP32-S3 boards sit on one perfboard and plug into the 50-pin option slot.
 |---|---|
 | Live picture from the SP-808, seen in a web browser | **works on a real SP-808EX** |
 | Pressing pads and buttons over Wi-Fi | **works on a real SP-808EX** |
-| Tracks A and B as two separate stereo recordings over Wi-Fi | **works on a real SP-808EX** (32 kHz, no packet lost in the test) |
+| Tracks A, B and C as three separate stereo recordings over Wi-Fi, all at once and lined up to the sample | **works on a real SP-808EX**: pads held together come out on their own pairs. Track D is only on the normal outputs, it is not on this connector. From a pad press over Wi-Fi to its sound in the PC: about 25 ms (53 hits, 14 to 88 ms). For now `pc/audio_rec.py` writes three WAV files for your DAW, there is no live DAW input yet |
 | Updating the ESPs over Wi-Fi | **works**, both boards |
 | **Updating the SP-808's own OS over Wi-Fi**, without moving the card. Only what changed is sent, YES is pressed on the unit | needs Rosetta v2.18 or newer. **Worked on a real SP-808EX** four times out of four (v2.17 to v2.23), three of them with the card in. An update that starts from v2.21 or newer has its disk back right after the restart. **Save your song by hand first:** up to v2.22 an update does not save the song's changes |
 | Updates without YES: LAB > UPDATE on AUTO, 10 s countdown, NO stops it. The ESP can be locked to one PC, then it only takes signed updates | needs Rosetta v2.23. The lock **works on the real board**, the countdown is only tested in the emulator so far |

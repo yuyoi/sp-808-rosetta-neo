@@ -1,8 +1,8 @@
-"""Record the SP-808 audio tap (firmware/audio_tap) to WAV: one stereo file per pair.
+"""Record the SP-808 audio tap (firmware/audio_tap) to WAV: one stereo file per pair, all three the same length and lined up to the sample.
 
 usage: python audio_rec.py out --port COM7 --seconds 10      over USB
        python audio_rec.py out --wifi sp808.local            over Wi-Fi (name or address)
-Writes out_A.wav and out_B.wav (16 bit). Lost packets become silence, so the length stays right.
+Writes out_A.wav, out_B.wav and, over Wi-Fi, out_C.wav (16 bit). Drop them into a DAW at the same spot. Lost packets become silence, so the length stays right.
 """
 import argparse, socket, struct, time, wave
 
@@ -34,33 +34,40 @@ def packets_wifi(host, until, port=8808):
     k.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
     addr = (socket.gethostbyname(host), port); hello = 0
     while time.time() < until:
-        if time.time() - hello > 1: k.sendto(b'go', addr); hello = time.time()
+        if time.time() - hello > 1: k.sendto(b'go6', addr); hello = time.time()
         try: d = k.recv(2048)
         except (socket.timeout, ConnectionResetError): continue
-        if d[:4] == MAGIC and len(d) >= HEAD.size and len(d) == HEAD.size + HEAD.unpack_from(d)[3] * 8: yield d
+        if len(d) >= HEAD.size and (d[:4], len(d)) in ((MAGIC, HEAD.size + HEAD.unpack_from(d)[3] * 8), (b'S8AC', HEAD.size + HEAD.unpack_from(d)[3] * 4)): yield d
 
 
 def record(source):
-    """returns (rate, pcm bytes with 4 channels, packets, lost)"""
-    pcm = bytearray(); last = None; count = lost = 0; rates = []
+    """returns (rate, pcm bytes with 4 channels, packets, lost). record.c = pair C the same way, None if there was none"""
+    third = {}; at = {}; record.c = None; pcm = bytearray(); last = None; count = lost = 0; rates = []
     for d in source:
-        _, seq, r10, n = HEAD.unpack_from(d)
+        m, seq, r10, n = HEAD.unpack_from(d)
+        if m == b'S8AC': third[seq] = d[HEAD.size:]; continue
         if last is not None:
             gap = (seq - last - 1) & 0xFFFFFFFF
             if gap > 0x7FFFFFFF: continue                    # late or repeated
             if gap > 5000: gap = 0                           # the ESP restarted
             lost += gap; pcm += bytes(gap * n * 8)
-        last = seq; count += 1; pcm += d[HEAD.size:]
+        at[seq] = len(pcm); last = seq; count += 1; pcm += d[HEAD.size:]
         if r10: rates.append(r10 * 10)
     r = sorted(rates)[len(rates) // 2] if rates else 44100
+    if third:
+        record.c = bytearray(len(pcm) // 2)
+        for q, x in third.items():
+            if q in at: record.c[at[q] // 2:at[q] // 2 + len(x)] = x
+        lost += sum(q not in third for q in at)
     near = min((32000, 44100, 48000), key=lambda x: abs(x - r))
     return near if abs(near - r) < near / 200 else r, bytes(pcm), count, lost
 
 
-def save(name, rate, pcm):
+def save(name, rate, pcm, c=None):
     import numpy as np
     a = np.frombuffer(pcm, '<i2').reshape(-1, 4)
-    for i, tag in enumerate('AB'):
+    if c: a = np.concatenate([a, np.frombuffer(bytes(c), '<i2').reshape(-1, 2)], 1)
+    for i, tag in enumerate('ABC'[:a.shape[1] // 2]):
         with wave.open(f'{name}_{tag}.wav', 'wb') as w:
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate); w.writeframes(a[:, i * 2:i * 2 + 2].tobytes())
         print(f'{name}_{tag}.wav  peak {100 * int(abs(a[:, i * 2:i * 2 + 2].astype(int)).max()) // 32768} %')
@@ -73,4 +80,4 @@ if __name__ == '__main__':
     until = time.time() + a.seconds
     rate, pcm, n, lost = record(packets_usb(a.port, until) if a.port else packets_wifi(a.wifi, until))
     if not n: raise SystemExit('no audio packets: is the ESP running, and does it report a clock?')
-    print(f'{n} packets, {lost} lost, {rate} Hz, {len(pcm) / 8 / rate:.1f} s'); save(a.out, rate, pcm)
+    print(f'{n} packets, {lost} lost, {rate} Hz, {len(pcm) / 8 / rate:.1f} s'); save(a.out, rate, pcm, record.c)
